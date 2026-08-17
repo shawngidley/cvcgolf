@@ -166,23 +166,13 @@ const PLAYOFF_FINALIST_ADVANCE_BONUS = 225;
 const PLAYOFF_CHAMPION_BONUS = 500;
 const SEMIFINAL_WEEKS = [22, 23, 24];
 const REG_SEASON_BONUS_CAP = 400000;
-const ENTRY_FEE_AMOUNT = 200;
 
 function moneyStr(amount) {
   const n = Number(amount) || 0;
   return '$' + n.toFixed(2).replace(/\.00$/, '');
 }
 
-function netStr(amount) {
-  const n = Number(amount) || 0;
-  return (n < 0 ? '-' : '') + moneyStr(Math.abs(n));
-}
-
 async function loadWinningsTracker(players, playerBonuses) {
-  const { data: entryFees } = await supabaseClient.from('entry_fees').select('player_id, paid');
-  const paidMap = {};
-  (entryFees || []).forEach(f => { paidMap[f.player_id] = !!f.paid; });
-
   const { data: tournaments } = await supabaseClient
     .from('tournaments')
     .select('id, week_number, is_complete, picks_locked, first_tee_time')
@@ -330,9 +320,7 @@ async function loadWinningsTracker(players, playerBonuses) {
       playoffAmount,
       isQualifier: qualifierIds.has(p.id),
       playoffTBD: playoffTBD[p.id],
-      totalEarned,
-      paid: !!paidMap[p.id],
-      net: totalEarned - ENTRY_FEE_AMOUNT
+      totalEarned
     };
   }).sort((a, b) => b.totalEarned - a.totalEarned);
 
@@ -354,8 +342,6 @@ async function loadWinningsTracker(players, playerBonuses) {
       <td style="text-align:center">${regCell}</td>
       <td style="text-align:center">${playoffCell}</td>
       <td style="text-align:center; font-weight:600;">${moneyStr(r.totalEarned)}</td>
-      <td style="text-align:center">${r.paid ? '✅' : '❌'}</td>
-      <td style="text-align:center; color:${r.net < 0 ? 'var(--red)' : 'var(--augusta)'};">${netStr(r.net)}</td>
     </tr>`;
   }).join('');
 }
