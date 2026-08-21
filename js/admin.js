@@ -18,6 +18,8 @@ async function loadAdminDropdowns() {
     .select('*')
     .order('sort_order');
 
+  adminTournamentsCache = tournaments || [];
+
   const selects = ['adminWeekSelect', 'resultsWeekSelect', 'viewLineupsWeek', 'earningsWeekSelect', 'adminSetLineupWeek'];
   selects.forEach(id => {
     const el = document.getElementById(id);
@@ -783,6 +785,14 @@ async function lockNow() {
 // ===== ADMIN SET LINEUP =====
 
 let adminGolfersCache = null;
+let adminTournamentsCache = null;
+
+// Tour Championship (week 27) uses a 4-golfer, $80 cap field (rule 7l).
+function getAdminLineupLimits(tournamentId) {
+  const t = adminTournamentsCache?.find(t => t.id === parseInt(tournamentId));
+  const isTourChampionship = t?.week_number === 27;
+  return { cap: isTourChampionship ? 80 : 100, maxPicks: isTourChampionship ? 4 : 5, isTourChampionship };
+}
 
 async function loadAdminLineup() {
   const playerId = document.getElementById('adminSetLineupPlayer').value;
@@ -805,6 +815,16 @@ async function loadAdminLineup() {
     sel.innerHTML = options;
   });
 
+  // Tour Championship (week 27): shrink to a 4-golfer field, hide/disable slot 5
+  const { maxPicks, isTourChampionship } = getAdminLineupLimits(tournamentId);
+  const slot5Group = document.getElementById('adminSlot5Group');
+  const slot5Select = document.querySelector('.admin-golfer-select[data-slot="5"]');
+  if (slot5Group) slot5Group.style.display = isTourChampionship ? 'none' : '';
+  if (slot5Select) {
+    slot5Select.disabled = isTourChampionship;
+    if (isTourChampionship) slot5Select.value = '';
+  }
+
   // Load existing lineup
   const { data: lineup } = await supabaseClient
     .from('lineups')
@@ -822,14 +842,16 @@ async function loadAdminLineup() {
 
   const playerName = document.getElementById('adminSetLineupPlayer').selectedOptions[0].textContent;
   const weekName = document.getElementById('adminSetLineupWeek').selectedOptions[0].textContent;
-  document.getElementById('adminLineupStatus').textContent = `${playerName} — ${weekName} (${lineup?.length || 0} of 5 slots filled)`;
+  document.getElementById('adminLineupStatus').textContent = `${playerName} — ${weekName} (${lineup?.length || 0} of ${maxPicks} slots filled)`;
   document.getElementById('adminLineupEditor').style.display = 'block';
   updateAdminLineupSalary();
   showMsg('adminLineupMsg', '', '');
 }
 
 function updateAdminLineupSalary() {
-  const selects = document.querySelectorAll('.admin-golfer-select');
+  const tournamentId = document.getElementById('adminSetLineupWeek').value;
+  const { cap } = getAdminLineupLimits(tournamentId);
+  const selects = document.querySelectorAll('.admin-golfer-select:not(:disabled)');
   let total = 0;
   const ids = [];
   selects.forEach(sel => {
@@ -841,9 +863,10 @@ function updateAdminLineupSalary() {
     }
   });
 
-  document.getElementById('adminLineupSalary').textContent = `Salary: $${total} / $100`;
-  document.getElementById('adminLineupSalary').style.color = total > 100 ? 'var(--red)' : '';
-  document.getElementById('adminLineupCapWarn').style.display = total > 100 ? 'block' : 'none';
+  document.getElementById('adminLineupSalary').textContent = `Salary: $${total} / $${cap}`;
+  document.getElementById('adminLineupSalary').style.color = total > cap ? 'var(--red)' : '';
+  document.getElementById('adminLineupCapWarn').textContent = `OVER $${cap} SALARY CAP!`;
+  document.getElementById('adminLineupCapWarn').style.display = total > cap ? 'block' : 'none';
 
   const hasDupes = ids.length !== new Set(ids).size;
   document.getElementById('adminLineupDupeWarn').style.display = hasDupes ? 'block' : 'none';
@@ -862,9 +885,11 @@ async function saveAdminLineup() {
     return;
   }
 
+  const { cap } = getAdminLineupLimits(tournamentId);
+
   // Collect selections
   const picks = [];
-  document.querySelectorAll('.admin-golfer-select').forEach(sel => {
+  document.querySelectorAll('.admin-golfer-select:not(:disabled)').forEach(sel => {
     if (sel.value) {
       picks.push({ golfer_id: parseInt(sel.value), slot: parseInt(sel.dataset.slot) });
     }
@@ -883,7 +908,7 @@ async function saveAdminLineup() {
     const g = adminGolfersCache?.find(g => g.id === p.golfer_id);
     if (g) total += g.salary;
   });
-  if (total > 100 && !confirm(`Total salary is $${total}, which exceeds the $100 cap. Save anyway?`)) return;
+  if (total > cap && !confirm(`Total salary is $${total}, which exceeds the $${cap} cap. Save anyway?`)) return;
 
   // Delete existing lineup
   await supabaseClient.from('lineups').delete().eq('player_id', playerId).eq('tournament_id', tournamentId);
