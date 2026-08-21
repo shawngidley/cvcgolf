@@ -752,6 +752,26 @@ body {
 .prize-place { font-weight: 700; color: var(--gray-800); font-size: 0.9rem; }
 .prize-amount { font-size: 1.15rem; font-weight: 700; color: var(--augusta); margin-top: 0.25rem; }
 
+.rules-list p { margin: 0 0 0.6rem; font-family: var(--font-body); font-size: 0.9rem; color: var(--gray-700); line-height: 1.5; }
+.rules-list p:last-child { margin-bottom: 0; }
+.rule-num { font-weight: 700; color: var(--augusta-dark); margin-right: 0.3rem; }
+
+.payout-intro { font-family: var(--font-body); color: var(--gray-600); font-size: 0.88rem; margin-bottom: 1.25rem; }
+
+.payout-tier { margin-bottom: 1.75rem; padding: 1rem; border-radius: var(--radius); border: 1px solid var(--gray-200); position: relative; }
+.payout-tier:last-child { margin-bottom: 0; }
+.payout-tier h3 { display: flex; align-items: center; gap: 0.6rem; font-size: 1rem; color: var(--augusta-dark); margin: 0 0 0.6rem; }
+
+.payout-total-badge { background: var(--augusta-pale); color: var(--augusta-dark); font-size: 0.78rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; font-family: var(--font-body); }
+
+.payout-table td { font-family: var(--font-body); font-size: 0.85rem; }
+.payout-table .payout-summary-row td { font-weight: 700; background: var(--gray-100); border-top: 2px solid var(--gray-200); }
+
+.payout-current { border: 2px solid var(--gold); background: linear-gradient(135deg, var(--white), var(--gold-light)); box-shadow: 0 2px 10px rgba(197, 165, 90, 0.25); }
+.payout-current .payout-total-badge { background: var(--gold); color: var(--white); }
+.payout-current .payout-summary-row td { background: var(--gold-light); }
+.payout-current-badge { position: absolute; top: -0.6rem; right: 1rem; background: var(--gold); color: var(--white); font-family: var(--font-body); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.25rem 0.7rem; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+
 /* ===== CHART ===== */
 .chart-container { position: relative; height: 320px; }
 
