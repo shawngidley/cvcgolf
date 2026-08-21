@@ -200,6 +200,21 @@ function calculateTiedEarnings(position, tiedCount, purse, isMasters) {
   return Math.round(total / tiedCount);
 }
 
+// Tour Championship (week 27) uses a staggered starting-score format that
+// distorts what a straight position-based payout would mean. League earnings
+// for week 27 instead reuse the BMW Championship (week 26) purse amount.
+async function getEffectivePurse(tournament) {
+  if (tournament.week_number === 27) {
+    const { data: bmw } = await supabase
+      .from('tournaments')
+      .select('purse_millions')
+      .eq('week_number', 26)
+      .single();
+    return (bmw?.purse_millions || 20) * 1000000;
+  }
+  return (tournament.purse_millions || 20) * 1000000;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: HEADERS, body: '' };
 
@@ -216,7 +231,7 @@ exports.handler = async (event) => {
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: false, error: 'No current tournament' }) };
     }
 
-    const purse = (tournament.purse_millions || 20) * 1000000;
+    const purse = await getEffectivePurse(tournament);
 
     // Check lock status — don't expose lineups before tournament starts
     let lockDate;

@@ -42,6 +42,15 @@ exports.handler = async () => {
     for (const tournament of recentlyCompleted) {
       console.log(`[sync-official-earnings] Checking "${tournament.name}"...`);
 
+      // Tour Championship (week 27) earnings intentionally use the calculated
+      // BMW Championship purse table, not real official earnings (the staggered
+      // starting-score format distorts them) — never overwrite with official data.
+      if (tournament.week_number === 27) {
+        console.log(`[sync-official-earnings] "${tournament.name}" is the Tour Championship. Skipping official earnings sync.`);
+        results.push({ tournament: tournament.name, status: 'skipped_tour_championship' });
+        continue;
+      }
+
       // Check if this tournament already has official earnings in results table
       const { data: existingResults } = await supabase
         .from('results')

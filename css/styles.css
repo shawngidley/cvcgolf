@@ -388,6 +388,7 @@ body {
 .alert-warning { background: #fff3cd; color: #856404; border: 1px solid #ffc107; }
 .alert-success { background: #d4edda; color: #155724; border: 1px solid #28a745; }
 .alert-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+.alert-info { background: var(--gold-light); color: var(--gold-dark); border: 1px solid var(--gold); font-weight: 600; }
 
 /* ===== SCHEDULE GRID ===== */
 .schedule-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }

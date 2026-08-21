@@ -64,6 +64,21 @@ function calculateTiedEarnings(position, tiedCount, purse, isMasters) {
   return Math.round(total / tiedCount);
 }
 
+// Tour Championship (week 27) uses a staggered starting-score format that
+// distorts what a straight position-based payout would mean. League earnings
+// for week 27 instead reuse the BMW Championship (week 26) purse amount.
+async function getEffectivePurse(tournament) {
+  if (tournament.week_number === 27) {
+    const { data: bmw } = await supabase
+      .from('tournaments')
+      .select('purse_millions')
+      .eq('week_number', 26)
+      .single();
+    return (bmw?.purse_millions || 20) * 1000000;
+  }
+  return (tournament.purse_millions || 20) * 1000000;
+}
+
 function parseScoreToPar(scoreStr) {
   if (!scoreStr || scoreStr === 'E') return 0;
   const n = parseInt(scoreStr);
@@ -93,8 +108,9 @@ exports.handler = async (event) => {
 
     console.log(`[auto-finalize] Checking if "${tournament.name}" is complete...`);
 
-    const purse = (tournament.purse_millions || 20) * 1000000;
+    const purse = await getEffectivePurse(tournament);
     const isMasters = tournament.is_major && tournament.short_name === 'Masters';
+    const isTourChampionship = tournament.week_number === 27;
 
     // Step 2: Find the Live Golf Data schedule entry and check completion
     const year = new Date(tournament.start_date + 'T00:00:00Z').getFullYear();
@@ -164,7 +180,10 @@ exports.handler = async (event) => {
 
     const officialEarningsMap = {};
     (earningsData.leaderboard || []).forEach(p => { officialEarningsMap[p.playerId] = p.earnings || 0; });
-    const hasOfficialEarnings = Object.keys(officialEarningsMap).length > 0;
+    // Official Tour Championship earnings are skewed by the staggered
+    // starting-score format, so week 27 always uses the calculated payout
+    // table (with the BMW Championship purse) instead of official earnings.
+    const hasOfficialEarnings = !isTourChampionship && Object.keys(officialEarningsMap).length > 0;
     const earningsSource = hasOfficialEarnings ? 'espn' : 'calculated';
     console.log(`[auto-finalize] Earnings source: ${earningsSource}`);
 
@@ -207,8 +226,10 @@ exports.handler = async (event) => {
       }, { onConflict: 'golfer_id,tournament_id' });
 
       // Only save to results when official earnings are available — drives Breakdown page
-      // If only calculated estimates are available, sync-official-earnings will handle this later
-      if (hasOfficialEarnings) {
+      // If only calculated estimates are available, sync-official-earnings will handle this later.
+      // Tour Championship (week 27) is the exception: its calculated earnings ARE final for
+      // league purposes, since sync-official-earnings deliberately skips week 27.
+      if (hasOfficialEarnings || isTourChampionship) {
         await supabase.from('results').upsert({
           tournament_id: tournament.id,
           golfer_id: pg.id,

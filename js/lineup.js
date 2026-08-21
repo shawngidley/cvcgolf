@@ -1,7 +1,7 @@
 // CVC Fantasy Golf 2026 - Lineup Page
 
-const SALARY_CAP = 100;
-const MAX_PICKS = 5;
+let SALARY_CAP = 100;
+let MAX_PICKS = 5;
 const MAX_USES = 5;
 const MAX_LIV_USES = 2;
 const MAX_MAJOR_USES = 2;
@@ -13,6 +13,7 @@ let allGolfers = [];
 let currentTournament = null;
 let isLocked = false;
 let isPlayoffWeek = false;
+let isTourChampionshipWeek = false;
 let selectedTiebreaker = null; // { id, name } or null
 let golferUsageMap = {};   // golfer_id -> { times_used, major_uses }
 let wdStatusMap = {};      // golfer name -> true if withdrawn
@@ -56,6 +57,16 @@ async function loadCurrentTournament() {
   isPlayoffWeek = currentTournament.week_number >= PLAYOFF_WEEK_START && currentTournament.week_number <= PLAYOFF_WEEK_END;
   const tiebreakerCard = document.getElementById('tiebreakerCard');
   if (tiebreakerCard) tiebreakerCard.style.display = isPlayoffWeek ? '' : 'none';
+
+  // Tour Championship (week 27) - FedEx Cup field shrinks to 4 golfers and an
+  // $80 salary cap for its final week (rule 7l).
+  isTourChampionshipWeek = currentTournament.week_number === 27;
+  SALARY_CAP = isTourChampionshipWeek ? 80 : 100;
+  MAX_PICKS = isTourChampionshipWeek ? 4 : 5;
+  document.getElementById('capTotal').textContent = `$${SALARY_CAP}`;
+  document.getElementById('picksMax').textContent = MAX_PICKS;
+  const tourChampNotice = document.getElementById('tourChampNotice');
+  if (tourChampNotice) tourChampNotice.style.display = isTourChampionshipWeek ? '' : 'none';
 
   // Determine lock time: use first_tee_time if available, else midnight on start_date
   let lockDate;
@@ -360,10 +371,16 @@ function updateUI() {
   salaryEl.classList.toggle('over-cap', salaryUsed > SALARY_CAP);
   document.getElementById('picksCount').textContent = selectedGolfers.length;
 
-  // Update slots
+  // Update slots (5 slots always exist in the DOM; hide any beyond MAX_PICKS
+  // for reduced-field weeks like the Tour Championship)
   const slotsContainer = document.getElementById('lineupSlots');
-  for (let i = 1; i <= MAX_PICKS; i++) {
+  for (let i = 1; i <= 5; i++) {
     const slot = slotsContainer.querySelector(`[data-slot="${i}"]`);
+    if (i > MAX_PICKS) {
+      slot.style.display = 'none';
+      continue;
+    }
+    slot.style.display = '';
     const golfer = selectedGolfers.find(g => g.slot === i);
     if (golfer) {
       slot.classList.remove('empty');
@@ -603,13 +620,13 @@ async function submitLineup() {
   const msg = document.getElementById('lineupMsg');
 
   if (selectedGolfers.length !== MAX_PICKS) {
-    msg.textContent = 'Select exactly 5 golfers.';
+    msg.textContent = `Select exactly ${MAX_PICKS} golfers.`;
     msg.className = 'lineup-msg error';
     return;
   }
 
   if (getSalaryUsed() > SALARY_CAP) {
-    msg.textContent = 'Over the $100 salary cap!';
+    msg.textContent = `Over the $${SALARY_CAP} salary cap!`;
     msg.className = 'lineup-msg error';
     return;
   }

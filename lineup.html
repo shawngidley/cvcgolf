@@ -62,15 +62,19 @@
       <div class="countdown-deadline" id="lockDeadline"></div>
     </div>
 
+    <div id="tourChampNotice" class="alert alert-info" style="display:none;">
+      Tour Championship &mdash; 4 golfers, $80 cap
+    </div>
+
     <div class="lineup-status" id="lineupStatus">
       <div class="salary-cap">
         <span class="cap-label">Salary Used:</span>
         <span class="cap-amount" id="salaryUsed">$0</span>
         <span class="cap-divider">/</span>
-        <span class="cap-total">$100</span>
+        <span class="cap-total" id="capTotal">$100</span>
       </div>
       <div class="picks-count">
-        <span id="picksCount">0</span>/5 Golfers Selected
+        <span id="picksCount">0</span>/<span id="picksMax">5</span> Golfers Selected
       </div>
     </div>
 
@@ -115,7 +119,7 @@
          above, just narrowed to eligible (<=4 uses) golfers. -->
     <div class="card" id="tiebreakerCard" style="display:none;">
       <h2>Tiebreaker Golfer <span class="tournament-caption">(Playoff Only)</span></h2>
-      <p style="margin-bottom:0.5rem; color:var(--gray-600);">Tiebreaker only counts if there is a tie at the end of the round. It does not count against the $100 cap or your golfer usage totals, and can change week to week. Only golfers used 4 or fewer times are eligible. Uses the same search/field filters as Available Golfers.</p>
+      <p style="margin-bottom:0.5rem; color:var(--gray-600);">Tiebreaker only counts if there is a tie at the end of the round. It does not count against the salary cap or your golfer usage totals, and can change week to week. Only golfers used 4 or fewer times are eligible. Uses the same search/field filters as Available Golfers.</p>
       <div class="lineup-slot empty" id="tiebreakerSlot">
         <span class="slot-name">No tiebreaker selected</span>
       </div>

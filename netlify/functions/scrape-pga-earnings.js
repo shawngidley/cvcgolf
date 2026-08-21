@@ -68,6 +68,21 @@ function calculateTiedEarnings(position, tiedCount, purse, isMasters) {
   return Math.round(total / tiedCount);
 }
 
+// Tour Championship (week 27) uses a staggered starting-score format that
+// distorts what a straight position-based payout would mean. League earnings
+// for week 27 instead reuse the BMW Championship (week 26) purse amount.
+async function getEffectivePurse(tournament) {
+  if (tournament.week_number === 27) {
+    const { data: bmw } = await supabase
+      .from('tournaments')
+      .select('purse_millions')
+      .eq('week_number', 26)
+      .single();
+    return (bmw?.purse_millions || 20) * 1000000;
+  }
+  return (tournament.purse_millions || 20) * 1000000;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: HEADERS, body: '' };
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
@@ -89,8 +104,9 @@ exports.handler = async (event) => {
       return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Tournament not found' }) };
     }
 
-    const purse = (tournament.purse_millions || 20) * 1000000;
+    const purse = await getEffectivePurse(tournament);
     const isMasters = tournament.is_major && tournament.short_name === 'Masters';
+    const isTourChampionship = tournament.week_number === 27;
 
     // Get unique golfers picked for this tournament from lineups
     const { data: lineups } = await supabase
@@ -144,7 +160,10 @@ exports.handler = async (event) => {
 
     const officialEarningsMap = {};
     (earningsData.leaderboard || []).forEach(p => { officialEarningsMap[p.playerId] = p.earnings || 0; });
-    const hasOfficialEarnings = Object.keys(officialEarningsMap).length > 0;
+    // Official Tour Championship earnings are skewed by the staggered
+    // starting-score format, so week 27 always uses the calculated payout
+    // table (with the BMW Championship purse) instead of official earnings.
+    const hasOfficialEarnings = !isTourChampionship && Object.keys(officialEarningsMap).length > 0;
 
     const apiPlayers = buildPlayersFromLeaderboard(rows);
 
