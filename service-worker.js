@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cvc-golf-v16';
+const CACHE_NAME = 'cvc-golf-v17';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
