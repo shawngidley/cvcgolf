@@ -161,7 +161,6 @@ async function loadWeeklyBonuses() {
 const REG_SEASON_WINNER_PRIZE = 350;
 const REG_SEASON_TIE_POT = 480;
 const PLAYOFF_SPOT_BONUS = 130;
-const PLAYOFF_FINALS_NO_ADVANCE_BONUS = 130;
 const PLAYOFF_FINALIST_ADVANCE_BONUS = 225;
 const PLAYOFF_CHAMPION_BONUS = 500;
 const SEMIFINAL_WEEKS = [22, 23, 24];
@@ -291,8 +290,7 @@ async function loadWinningsTracker(players, playerBonuses) {
         tbd = false; // eliminated in the semifinal - no further rounds apply
       } else if (week25Complete) {
         if (p.id === eliminatedWk1Id) {
-          amount += PLAYOFF_FINALS_NO_ADVANCE_BONUS;
-          tbd = false;
+          tbd = false; // eliminated in finals week 1 - no further rounds apply
         } else {
           amount += PLAYOFF_FINALIST_ADVANCE_BONUS;
           if (week27Complete && championId != null) {
