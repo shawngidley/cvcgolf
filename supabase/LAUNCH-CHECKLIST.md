@@ -47,7 +47,7 @@ Additive. The live (old) site keeps working.
 ## 4. Create the login accounts
 1. `node scripts/create-auth-users.js --dry-run` and read the list (14 players + Guest).
 2. `node scripts/create-auth-users.js`
-3. Open `cvc-golf-private\temp-passwords.txt`. Give each owner their own temporary password privately, and Guest its password. Never paste the file into chat or email it to everyone.
+3. **Do not hand out any temporary password yet.** The file `cvc-golf-private\temp-passwords.txt` is for your own testing in step 5 only. Owners get theirs at the end of step 6, after the lockdown and retest pass. Never paste the file into chat or email it to everyone.
 4. Safe to run twice. `--reset "Name"` gives one person a new temporary password.
 - **Undo:** Supabase dashboard > Authentication > Users > delete the accounts, then run `update players set auth_user_id = null, must_change_password = false;`
 
@@ -69,8 +69,8 @@ The branch deploy talks to the same Supabase project, so steps 2 to 4 must be do
 4. Go to **Deploys**. A deploy for `secure-login` appears (it builds from the branch you pushed). Open it. The address looks like `https://secure-login--<your-site-name>.netlify.app`.
 5. Check step 3.3 is done: environment variable `SUPABASE_SERVICE_KEY` must include **Branch deploys**. If you changed it after the deploy built, click **Trigger deploy** on that branch.
 
-**Test there (do not save lineups; none is open)**
-1. As an owner with a temporary password: you must be sent to the Account page to choose a new password (8+ characters, different from the temporary one). Then the standings page loads.
+**Test there (do not save lineups; none is open).** Use only your own temporary password from the file, plus the Guest password and a commissioner login for the other checks. Do not give anyone else theirs yet.
+1. As yourself with your temporary password: you must be sent to the Account page to choose a new password (8+ characters, different from the temporary one). Then the standings page loads.
 2. Log out and back in with the new password. A wrong password shows "Invalid password"; turn Wi-Fi off and try again, and it must say the site could not load the account instead.
 3. As Guest: no password change is asked. Pages load. Nothing can be changed.
 4. As a commissioner: Admin opens. Owners and Guest are sent away from Admin.
@@ -80,7 +80,7 @@ The branch deploy talks to the same Supabase project, so steps 2 to 4 must be do
 - **Undo:** nothing live changes. Delete the `secure-login` branch deploy setting if you want.
 
 ## 6. Go live: all in one sitting (merge, login test, SQL file 2)
-Do not stop between these. Until 6.5 finishes, the database is still open to the public key.
+Do not stop between these (6.1 to 6.8). Until 6.5 finishes, the database is still open to the public key.
 
 1. Confirm the step 1 backup and the snapshot exist, and step 5 passed.
 2. **Merge** `secure-login` into `master` (after your approval). Wait for the Netlify production deploy to finish.
@@ -116,6 +116,7 @@ order by p.name;
    - Guest: can view, cannot change anything.
    - Logged out (private window): only the login page and the name list.
 8. Run `supabase/tests/lineup-security.sql` in the SQL Editor. It uses made-up data and rolls everything back. Expect "98 passed, 0 FAILED". (It may leave small gaps in id numbers; harmless.)
+9. **Only now, hand out the temporary passwords.** The lockdown and the retest have passed, so give each owner their own temporary password privately (and the Guest password to whoever uses Guest). Each owner must choose their own password at first login. Never paste the file into chat or email it to everyone.
 - **Undo for 6.2:** Netlify > Deploys > pick the previous deploy > **Publish deploy**.
 - **Undo for 6.5:** run `supabase/rollback-lockdown.sql` (restores the old open policies and standard grants), then undo 6.2.
 
@@ -124,13 +125,15 @@ Permanently removes the old password column. Wait until step 6 has been clean fo
 - **Undo:** none for the column itself. Restore from the step 1 backup if ever needed.
 
 ## 8. New Twilio token (`TWILIO_AUTH_TOKEN` was removed from Netlify)
-Until this is done, reminders and the SMS test will not send.
-1. Twilio Console > **Account** > **API keys & tokens** (or "Account info") > **Auth Tokens** > create a **Secondary** auth token, then **Promote** it to primary. (Labels vary; the old token stops working once promoted.)
-2. Netlify, **golf** site > Site configuration > Environment variables > set `TWILIO_AUTH_TOKEN` to the new token. Redeploy.
-3. Netlify, **baseball** site > the same variable > the new token. Redeploy.
+Until this is done, reminders and the SMS test will not send. The order matters: the new token is tested on both sites **before** it is promoted, so the old token keeps working until then.
+1. Twilio Console > **Account** > **API keys & tokens** (or "Account info") > **Auth Tokens** > create a **Secondary** auth token. Do **not** promote it yet. (Labels vary.)
+2. Netlify, **golf** site > Site configuration > Environment variables > set `TWILIO_AUTH_TOKEN` to the secondary token. **Redeploy.**
+3. Netlify, **baseball** site > the same variable > the secondary token. **Redeploy.**
 4. Test **golf**: log in as the commissioner > Admin > send a test SMS to your own phone.
 5. Test **baseball**: send its normal test text.
-- **Undo:** Twilio keeps the old token valid until promotion; if a text fails, re-check the variable name and value, then redeploy.
+6. **Only after both texts arrive,** go back to Twilio and **promote** the secondary token to primary. That retires the old token.
+7. Send one more text from each site to confirm they still work after the promotion.
+- **Undo:** before step 6 nothing is lost (the old token still works): fix the variable and redeploy. After promotion, the old token is gone; create a new secondary token and set it on both sites again.
 
 ## 9. Last step: clean up your computer
 1. In `C:\Users\shawn\cvc-golf-private\` delete `temp-passwords.txt`, but only after every owner and Guest has their password.

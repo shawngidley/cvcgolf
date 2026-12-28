@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cvc-golf-v19';
+const CACHE_NAME = 'cvc-golf-v20';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -62,8 +62,14 @@ self.addEventListener('activate', event => {
     // here runs again until the next CACHE_NAME bump.
     if (hadOldVersion) {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      // DO NOT await client.navigate(). The reload it starts is controlled by THIS
+      // worker, and the browser will not finish that navigation until this worker
+      // has finished activating. Awaiting it here would wait for the reload, while
+      // the reload waits for activation to finish: a deadlock that freezes the app
+      // on update. Start the reload and carry on; errors (closed or non-navigable
+      // window) are ignored.
       for (const client of windows) {
-        try { await client.navigate(client.url); } catch (e) { /* window closed or not navigable: ignore */ }
+        client.navigate(client.url).catch(() => {});
       }
     }
   })());
