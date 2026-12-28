@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cvc-golf-v18';
+const CACHE_NAME = 'cvc-golf-v19';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -47,12 +47,26 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    // An older cache means this phone ran an OLDER version of the app. A brand-new
+    // visitor has none, and is never reloaded.
+    const hadOldVersion = keys.some(k => k !== CACHE_NAME);
+    await Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)));
+    await self.clients.claim();
+
+    // Phones with the old app are still showing the old cached page. Reload each open
+    // window once so they land on the new login page straight away.
+    // CANNOT LOOP: 'activate' runs once per new service-worker version, never on a
+    // page load. After the reload this same worker is already active, so nothing
+    // here runs again until the next CACHE_NAME bump.
+    if (hadOldVersion) {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windows) {
+        try { await client.navigate(client.url); } catch (e) { /* window closed or not navigable: ignore */ }
+      }
+    }
+  })());
 });
 
 self.addEventListener('fetch', event => {

@@ -60,10 +60,12 @@ async function handleLogin(e) {
     const status = error && error.status;
     if (status === 429) {
       errorEl.textContent = 'Too many attempts. Please wait a minute and try again.';
-    } else if (error && (error.name === 'AuthRetryableFetchError' || status === 0 || status >= 500)) {
-      errorEl.textContent = 'Could not reach the server. Check your connection and try again.';
-    } else {
+    } else if (isWrongPasswordError(error)) {
+      // Only when Supabase itself says the login details are wrong.
       errorEl.textContent = 'Invalid password. Please try again.';
+    } else {
+      // Network trouble, server error, or the account/profile could not be loaded.
+      errorEl.textContent = 'The site could not load your account. Please try again.';
     }
     errorEl.style.display = 'block';
     return;
@@ -76,6 +78,14 @@ async function handleLogin(e) {
   }
 
   window.location.href = await getTournamentLandingPage();
+}
+
+// True only for Supabase's "wrong email or password" answer (HTTP 400, code
+// invalid_credentials). Older library versions send only the message text.
+function isWrongPasswordError(error) {
+  if (!error) return false;
+  if (error.code === 'invalid_credentials') return true;
+  return error.status === 400 && /invalid login credentials/i.test(error.message || '');
 }
 
 async function getTournamentLandingPage() {

@@ -8,9 +8,12 @@
  *   node scripts/create-auth-users.js --reset "Dave Sutton"
  *                                                  give one player a new temporary password
  *
- * Needs a file named .env in the project folder (it is git-ignored) containing:
- *     SUPABASE_SERVICE_KEY=<service_role key from Supabase > Project Settings > API>
- * (SUPABASE_URL is optional - the project URL is built in.)
+ * SECRETS NEVER LIVE IN THE PROJECT FOLDER (it syncs to OneDrive). Everything goes
+ * in  C:\Users\shawn\cvc-golf-private\  (see scripts/lib/private-folder.js):
+ *     supabase.env        one line:  SUPABASE_SERVICE_KEY=<service_role key>
+ *                         (Supabase > Project Settings > API > service_role > Reveal)
+ *     temp-passwords.txt  written by this script
+ * The script refuses to run if that folder is inside OneDrive.
  *
  * For each player it:
  *   1. creates a Supabase Auth account with an internal email address
@@ -22,42 +25,24 @@
  * SAFE TO RUN TWICE: players that are already set up are skipped. Passwords are
  * only ever written for accounts created (or reset) in this run.
  *
- * Temporary passwords go to scripts/temp-passwords.local.txt (git-ignored; the
- * script refuses to run if it is not). They are NEVER printed to the screen.
- * The service key is never printed or written anywhere.
+ * Temporary passwords go to cvc-golf-private\temp-passwords.txt. They are NEVER
+ * printed to the screen. The service key is never printed or written anywhere.
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { getPrivateDir, readSecrets, warnAboutProjectEnv, jwtRole } = require('./lib/private-folder');
 const { createClient } = require('@supabase/supabase-js');
 
 const ROOT = path.join(__dirname, '..');
-const PASSWORD_FILE = process.env.CVC_PASSWORD_FILE || path.join(__dirname, 'temp-passwords.local.txt');   // override is for testing only
+let PASSWORD_FILE;   // <private folder>\temp-passwords.txt, set in main()
 const DEFAULT_URL = 'https://iqahjyoytzhhkvwmujha.supabase.co';
 const EMAIL_DOMAIN = 'players.cvcfantasysports.com';   // keep in sync with js/supabase-client.js
 
 function fail(message) {
   console.error('\nSTOPPED: ' + message + '\n');
   process.exit(1);
-}
-
-// --- tiny .env reader (no extra dependency). Does not override real environment variables.
-function loadEnvFile(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!m || line.trim().startsWith('#')) continue;
-    let value = m[2];
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    if (process.env[m[1]] === undefined) process.env[m[1]] = value;
-  }
-}
-
-function jwtRole(key) {
-  try { return JSON.parse(Buffer.from(key.split('.')[1], 'base64').toString('utf8')).role || null; }
-  catch (e) { return null; }
 }
 
 // 16 characters, no look-alikes (0/O, 1/l/I), cryptographically random.
@@ -69,14 +54,6 @@ function makePassword() {
 }
 
 function emailFor(playerId) { return `p${playerId}@${EMAIL_DOMAIN}`; }
-
-function isGitIgnored(file) {
-  const r = spawnSync('git', ['check-ignore', '-q', file], { cwd: ROOT });
-  if (r.error) return null;            // git not available: cannot tell
-  if (r.status === 0) return true;     // ignored
-  if (r.status === 1) return false;    // inside the repo and NOT ignored
-  return null;                         // outside the repo / git error: cannot tell
-}
 
 async function listAllAuthUsers(admin) {
   const users = [];
@@ -96,19 +73,14 @@ async function main() {
   const resetName = resetIdx >= 0 ? args[resetIdx + 1] : null;
   if (resetIdx >= 0 && !resetName) fail('--reset needs a player name, e.g.  --reset "Dave Sutton"');
 
-  loadEnvFile(path.join(ROOT, '.env'));
-  const url = process.env.SUPABASE_URL || DEFAULT_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!key) fail('SUPABASE_SERVICE_KEY is not set. Create a file named .env in the project folder with one line:\n  SUPABASE_SERVICE_KEY=your-service-role-key\n(Supabase dashboard > Project Settings > API > service_role). The .env file is git-ignored.');
+  const privateDir = getPrivateDir();            // stops here if the folder is missing or inside OneDrive
+  warnAboutProjectEnv(ROOT);
+  const secrets = readSecrets(privateDir);
+  const url = secrets.SUPABASE_URL || DEFAULT_URL;
+  const key = secrets.SUPABASE_SERVICE_KEY;
+  PASSWORD_FILE = path.join(privateDir, 'temp-passwords.txt');
   const role = jwtRole(key);
   if (role && role !== 'service_role') fail(`That key is a "${role}" key. This script needs the service_role key.`);
-
-  // The password file MUST be git-ignored before any account is created.
-  if (!dryRun) {
-    const ignored = isGitIgnored(PASSWORD_FILE);
-    if (ignored === false) fail('scripts/temp-passwords.local.txt is not in .gitignore, so it could be committed. Add the line  scripts/*.local.txt  to .gitignore and run again.');
-    if (ignored === null) console.warn('Warning: could not run git to confirm the password file is ignored. Make sure scripts/*.local.txt is in .gitignore.');
-  }
 
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 

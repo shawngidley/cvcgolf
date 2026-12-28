@@ -136,8 +136,8 @@ playoff_field     — Per season: which owners are still alive (last_week_alive)
 - **New tables:** Supabase normally opens new tables to everyone. The lockdown file changes the
   default privileges so new tables and functions start CLOSED. Every new table must have RLS enabled,
   explicit grants and explicit policies written on purpose. Never grant anon access to a new table.
-- The service key lives only in Netlify environment variables and in a local, git-ignored `.env`
-  for the scripts. It must never appear in any file that is served to the browser.
+- The service key lives only in Netlify environment variables and in `C:\Users\shawn\cvc-golf-private\`
+  (outside OneDrive) for the local scripts. It must never appear in any file that is served to the browser.
 
 ---
 
@@ -330,7 +330,7 @@ TWILIO_PHONE_NUMBER=+12167104831
 
 The public anon key is **not** a Netlify variable; it is in `js/supabase-client.js` (public by design, safe only because of the database lockdown).
 
-For the local scripts (`scripts/create-auth-users.js`, `scripts/backup-data.js`) put `SUPABASE_SERVICE_KEY=...` in a file named `.env` in the project folder. `.env` is git-ignored.
+For the local scripts (`scripts/create-auth-users.js`, `scripts/backup-data.js`) put `SUPABASE_SERVICE_KEY=...` in `C:\Users\shawn\cvc-golf-private\supabase.env`. Temporary passwords and backups are written to that same folder. It must NOT be inside OneDrive (the project folder is), and the scripts refuse to run if it is.
 
 ---
 
