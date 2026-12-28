@@ -1,11 +1,12 @@
 // CVC Fantasy Golf - Login Page
 //
-// Same screen as before: pick your name, type your password. Behind it, each
+// Same screen as before: pick your name, type your password. Guest needs no password:
+// picking Guest hides the password box and the button says "View as Guest". Behind it, each
 // player has a Supabase Auth account; the name list comes from the
 // get_login_names() database function (id, name, is_guest only - the players
 // table itself is closed to anyone who is not logged in).
 
-document.addEventListener('DOMContentLoaded', async () => {
+if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', async () => {
   // Already logged in (real session)? Skip the form.
   const existing = await window.cvcReady;
   if (existing) {
@@ -15,8 +16,32 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   await loadPlayers();
 
+  document.getElementById('playerName').addEventListener('change', updateGuestMode);
+  updateGuestMode();   // the browser may restore the previous choice
   document.getElementById('loginForm').addEventListener('submit', handleLogin);
 });
+
+// True when the selected name is Guest.
+function isGuestSelected(select) {
+  const opt = select && select.options && select.options[select.selectedIndex];
+  return !!(opt && opt.dataset && opt.dataset.guest === '1');
+}
+
+// Guest: no password box, not required, button says "View as Guest". Owners: the opposite.
+function applyGuestMode(guest, els) {
+  els.passwordGroup.style.display = guest ? 'none' : '';
+  els.password.required = !guest;
+  if (guest) els.password.value = '';
+  els.button.textContent = guest ? 'View as Guest' : 'Sign In';
+}
+
+function updateGuestMode() {
+  applyGuestMode(isGuestSelected(document.getElementById('playerName')), {
+    passwordGroup: document.getElementById('passwordGroup'),
+    password: document.getElementById('password'),
+    button: document.getElementById('loginBtn')
+  });
+}
 
 async function loadPlayers() {
   const errorEl = document.getElementById('loginError');
@@ -35,6 +60,7 @@ async function loadPlayers() {
     const opt = document.createElement('option');
     opt.value = p.id;
     opt.textContent = p.name;   // textContent: no HTML injection
+    if (p.is_guest) opt.dataset.guest = '1';
     select.appendChild(opt);
   });
 }
@@ -45,16 +71,24 @@ async function handleLogin(e) {
   const password = document.getElementById('password').value;
   const errorEl = document.getElementById('loginError');
   const submitBtn = e.target.querySelector('[type="submit"]');
+  const guest = isGuestSelected(document.getElementById('playerName'));
 
-  if (!playerId || !password) {
+  if (!playerId || (!guest && !password)) {
     errorEl.textContent = 'Please select your name and enter your password.';
     errorEl.style.display = 'block';
     return;
   }
 
+  errorEl.style.display = 'none';
   if (submitBtn) submitBtn.disabled = true;
-  const { player, error } = await signInPlayer(playerId, password);
+  const { player, error } = guest ? await signInGuest() : await signInPlayer(playerId, password);
   if (submitBtn) submitBtn.disabled = false;
+
+  if (guest && (error || !player)) {
+    errorEl.textContent = 'Guest view is not available right now. Please try again.';
+    errorEl.style.display = 'block';
+    return;
+  }
 
   if (error || !player) {
     const status = error && error.status;
@@ -106,3 +140,5 @@ async function getTournamentLandingPage() {
   } catch (e) { /* fall through */ }
   return 'standings.html';
 }
+
+if (typeof module !== 'undefined') module.exports = { isGuestSelected, applyGuestMode };

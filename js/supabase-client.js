@@ -74,7 +74,7 @@ async function startSession() {
         return;
       }
       player = result.player;
-      if (!player) await supabaseClient.auth.signOut();   // session for an account that no longer exists
+      if (!player) await supabaseClient.auth.signOut({ scope: 'local' });   // session for an account that no longer exists
     }
   } catch (e) {
     console.error('[supabase-client] session load failed', e);
@@ -125,7 +125,7 @@ async function authedFetch(url, options) {
   opts.headers = Object.assign({}, opts.headers || {}, { 'Authorization': 'Bearer ' + token });
   const res = await fetch(url, opts);
   if (res.status === 401) {
-    await supabaseClient.auth.signOut();
+    await supabaseClient.auth.signOut({ scope: 'local' });
     window.location.replace('index.html');
     throw new Error('Your login expired. Please log in again.');
   }
@@ -137,17 +137,44 @@ async function signInPlayer(playerId, password) {
   if (error) return { player: null, error };
   const result = await fetchMyProfile();
   if (result.error || !result.player) {
-    await supabaseClient.auth.signOut();
+    await supabaseClient.auth.signOut({ scope: 'local' });
     return { player: null, error: result.error || new Error('No player is linked to this login.') };
   }
   currentPlayer = result.player;
   return { player: result.player, error: null };
 }
 
+// Guest needs no password: the server (netlify/functions/guest-login.js) decides who Guest is
+// and hands back that one account's session tokens. Nothing about WHO is sent from here.
+async function signInGuest() {
+  try {
+    const res = await fetch('/api/guest-login', { method: 'POST', cache: 'no-store' });
+    if (!res.ok) return { player: null, error: new Error('Guest login failed') };
+    const tokens = await res.json();
+    if (!tokens || !tokens.access_token || !tokens.refresh_token) return { player: null, error: new Error('Guest login failed') };
+    const { error } = await supabaseClient.auth.setSession({
+      access_token: tokens.access_token, refresh_token: tokens.refresh_token
+    });
+    if (error) return { player: null, error };
+    const result = await fetchMyProfile();
+    if (result.error || !result.player || result.player.is_guest !== true) {
+      // Whatever session this is, it is not a Guest view: drop it on this device only.
+      await supabaseClient.auth.signOut({ scope: 'local' });
+      return { player: null, error: result.error || new Error('Guest login failed') };
+    }
+    currentPlayer = result.player;
+    return { player: result.player, error: null };
+  } catch (e) {
+    return { player: null, error: e };
+  }
+}
+
 async function signOutPlayer() {
   currentPlayer = null;
   try { localStorage.removeItem(LEGACY_PLAYER_KEY); } catch (e) { /* ignore */ }
-  try { await supabaseClient.auth.signOut(); } catch (e) { /* ignore */ }
+  // scope 'local': log out THIS device only. The default would log the account out everywhere,
+  // so one Guest logging out would kick every other Guest off.
+  try { await supabaseClient.auth.signOut({ scope: 'local' }); } catch (e) { /* ignore */ }
   window.location.replace('index.html');
 }
 

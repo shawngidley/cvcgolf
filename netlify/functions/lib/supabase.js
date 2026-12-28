@@ -35,4 +35,4 @@ function getServiceClient() {
   return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-module.exports = { getServiceClient, SUPABASE_URL };
+module.exports = { getServiceClient, SUPABASE_URL, jwtRole };

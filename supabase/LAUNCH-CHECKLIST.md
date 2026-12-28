@@ -49,6 +49,8 @@ Additive. The live (old) site keeps working.
 2. `node scripts/create-auth-users.js`
 3. **Do not hand out any temporary password yet.** The file `cvc-golf-private\temp-passwords.txt` is for your own testing in step 5 only. Owners get theirs at the end of step 6, after the lockdown and retest pass. Never paste the file into chat or email it to everyone.
 4. Safe to run twice. `--reset "Name"` gives one person a new temporary password.
+5. Temporary passwords are two easy words and a number, like `birdiemaple47` (no spaces or symbols). **Guest has no password.** Choosing Guest on the login page shows a "View as Guest" button; the site signs Guest in by itself. Guest's hidden account password is random, never shown and never written to the file.
+6. `--reset-unchanged` gives a new temporary password to every owner who has not chosen their own yet. It never touches Guest or anyone who already picked a password, and it works with `--dry-run`. It starts `temp-passwords.txt` over so the file only holds the current passwords. You will run it in step 6.9.
 - **Undo:** Supabase dashboard > Authentication > Users > delete the accounts, then run `update players set auth_user_id = null, must_change_password = false;`
 
 ### Supabase dashboard settings (do these now)
@@ -69,10 +71,10 @@ The branch deploy talks to the same Supabase project, so steps 2 to 4 must be do
 4. Go to **Deploys**. A deploy for `secure-login` appears (it builds from the branch you pushed). Open it. The address looks like `https://secure-login--<your-site-name>.netlify.app`.
 5. Check step 3.3 is done: environment variable `SUPABASE_SERVICE_KEY` must include **Branch deploys**. If you changed it after the deploy built, click **Trigger deploy** on that branch.
 
-**Test there (do not save lineups; none is open).** Use only your own temporary password from the file, plus the Guest password and a commissioner login for the other checks. Do not give anyone else theirs yet.
+**Test there (do not save lineups; none is open).** Use only your own temporary password from the file, plus a commissioner login for the other checks (Guest needs no password). Do not give anyone else theirs yet.
 1. As yourself with your temporary password: you must be sent to the Account page to choose a new password (8+ characters, different from the temporary one). Then the standings page loads.
 2. Log out and back in with the new password. A wrong password shows "Invalid password"; turn Wi-Fi off and try again, and it must say the site could not load the account instead.
-3. As Guest: no password change is asked. Pages load. Nothing can be changed.
+3. As Guest: choose Guest on the login page. The password box disappears and the button says "View as Guest". No password change is asked. Pages load. Nothing can be changed. Log in as Guest in two browsers, then log out of one: the other must stay logged in. Switch back to an owner name: the password box returns.
 4. As a commissioner: Admin opens. Owners and Guest are sent away from Admin.
 5. Old-phone test, in a private window on the **branch** address: open the browser console and run
    `localStorage.setItem('cvc_golf_player', JSON.stringify({id:1,name:'X',is_commissioner:true}))`, then open `/standings.html`. You must land on the login page, and the value is gone.
@@ -116,7 +118,7 @@ order by p.name;
    - Guest: can view, cannot change anything.
    - Logged out (private window): only the login page and the name list.
 8. Run `supabase/tests/lineup-security.sql` in the SQL Editor. It uses made-up data and rolls everything back. Expect "98 passed, 0 FAILED". (It may leave small gaps in id numbers; harmless.)
-9. **Only now, hand out the temporary passwords.** The lockdown and the retest have passed, so give each owner their own temporary password privately (and the Guest password to whoever uses Guest). Each owner must choose their own password at first login. Never paste the file into chat or email it to everyone.
+9. **Only now, hand out the temporary passwords.** The lockdown and the retest have passed. **Right before handing them out, run `node scripts/create-auth-users.js --reset-unchanged --dry-run`, read the list, then run `node scripts/create-auth-users.js --reset-unchanged`.** This gives every owner who has not chosen a password a fresh temporary password (never Guest, never anyone who already chose their own) and rewrites `temp-passwords.txt` so it holds only those current passwords; the passwords you used for testing in step 5 stop working. Then give each owner their own temporary password privately. Guest needs no password: anyone can use "View as Guest" on the login page. Each owner must choose their own password at first login. Never paste the file into chat or email it to everyone.
 - **Undo for 6.2:** Netlify > Deploys > pick the previous deploy > **Publish deploy**.
 - **Undo for 6.5:** run `supabase/rollback-lockdown.sql` (restores the old open policies and standard grants), then undo 6.2.
 
@@ -136,7 +138,7 @@ Until this is done, reminders and the SMS test will not send. The order matters:
 - **Undo:** before step 6 nothing is lost (the old token still works): fix the variable and redeploy. After promotion, the old token is gone; create a new secondary token and set it on both sites again.
 
 ## 9. Last step: clean up your computer
-1. In `C:\Users\shawn\cvc-golf-private\` delete `temp-passwords.txt`, but only after every owner and Guest has their password.
+1. In `C:\Users\shawn\cvc-golf-private\` delete `temp-passwords.txt`, but only after every owner has their password.
 2. Delete `supabase.env` (the saved service key). Recreate it only when you next run a script.
 3. The `backups` folder holds the old plain-text passwords. Keep it until you are sure nothing needs restoring (a few days after step 7), then delete it too.
 4. If an old `.env` in the project folder still has a service key line, delete that line.

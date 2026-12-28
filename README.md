@@ -38,9 +38,23 @@ A full-stack fantasy golf web application for the CVC (Chagrin Valley Conference
 
 No passwords are stored in this repository. Each player logs in through **Supabase Auth**
 (pick your name, type your password). Accounts are created by `scripts/create-auth-users.js`,
-which generates a random temporary password for each person and writes them to a
-git-ignored local file. Owners must choose their own password the first time they log in
-(Guest is exempt). Guest is a read-only account with its own password.
+which generates an easy temporary password for each owner (two random words plus two digits,
+like `birdiemaple47`) and writes them to a local file outside the project folder. Owners must choose
+their own password the first time they log in. **Guest has no password**: picking Guest on the login
+page hides the password box and the button says "View as Guest". Guest is read-only.
+`node scripts/create-auth-users.js --reset-unchanged` (also with `--dry-run`) gives a new temporary
+password to every owner who has not chosen their own yet, never to Guest or to anyone who already
+did, and starts `temp-passwords.txt` over so it holds only the current passwords. Run it right before
+handing passwords out (checklist step 6.9).
+
+Guest sign-in is `netlify/functions/guest-login.js` (POST only). It ignores everything the browser
+sends, finds the one Guest player itself, makes a one-time login for that account, exchanges it with
+a separate public-key client, and returns only the access and refresh tokens (`Cache-Control: no-store`).
+It can never return a session for any other account. Optional env var `SUPABASE_ANON_KEY` (the public
+key; the built-in default is the same one the browser uses). Every `signOut` uses `scope: 'local'`, so
+one Guest logging out does not log out the other Guests.
+
+Run the automated tests with `npm test` (no database or keys needed).
 
 Players: Scott Nelson, Scott Tomko, Steve Walker, Matt Federer, Shawn Gidley, Joe Cas,
 David Sotka, Jamie Yane, Keith Cromer, Jack Ehrbar, Dave Sutton, Dan Osicki, Josh Osicki,
