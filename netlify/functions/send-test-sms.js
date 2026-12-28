@@ -1,13 +1,25 @@
-// Netlify function - Send a test SMS via Twilio (commissioner only)
+// Netlify function - Send a test SMS via Twilio. COMMISSIONER ONLY (login token verified).
+const { getServiceClient } = require('./lib/supabase');
+const { authenticate } = require('./lib/auth');
+const supabase = getServiceClient();
 exports.handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Content-Type': 'application/json'
   };
 
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
+
+  // Who is calling? Verified against Supabase Auth BEFORE any work or cached data.
+  let auth;
+  try {
+    auth = await authenticate(event, supabase, headers, { commissioner: true });
+  } catch (err) {
+    return { statusCode: 500, headers: headers, body: JSON.stringify({ success: false, error: err.message }) };
+  }
+  if (!auth.ok) return auth.response;
 
   try {
     const { phone_number } = JSON.parse(event.body);

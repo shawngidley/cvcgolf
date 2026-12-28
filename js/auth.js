@@ -1,23 +1,9 @@
-// CVC Fantasy Golf 2026 - Auth (session via localStorage)
-
-function getCurrentPlayer() {
-  const stored = localStorage.getItem('cvc_golf_player');
-  return stored ? JSON.parse(stored) : null;
-}
-
-function isGuest() {
-  const player = getCurrentPlayer();
-  return player?.is_guest === true;
-}
-
-function requireLogin() {
-  const player = getCurrentPlayer();
-  if (!player) {
-    window.location.href = 'index.html';
-    return null;
-  }
-  return player;
-}
+// CVC Fantasy Golf - Auth UI (nav, guest badge, logout)
+//
+// Identity (the real Supabase login session) lives in supabase-client.js:
+//   getCurrentPlayer(), isGuest(), requireLogin(), window.cvcReady, signOutPlayer()
+// Nothing here trusts localStorage. Show/hide of links is convenience only -
+// the database decides what anyone can actually read or change.
 
 function setupNav() {
   const player = getCurrentPlayer();
@@ -51,8 +37,7 @@ function setupNav() {
   if (logoutLink) {
     logoutLink.addEventListener('click', (e) => {
       e.preventDefault();
-      localStorage.removeItem('cvc_golf_player');
-      window.location.href = 'index.html';
+      signOutPlayer();
     });
   }
 }
@@ -71,19 +56,18 @@ function showGuestToast() {
   setTimeout(() => { toast.style.opacity = '0'; }, 2500);
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  // Don't require login on login page
-  if (window.location.pathname.endsWith('index.html') || window.location.pathname === '/' || window.location.pathname.endsWith('/')) {
-    return;
-  }
-  const player = requireLogin();
-  if (player) {
-    setupNav();
+document.addEventListener('DOMContentLoaded', async () => {
+  // The login page handles its own session.
+  if (isLoginPage()) return;
 
-    // Block guest from admin page
-    if (player.is_guest && window.location.pathname.includes('admin.html')) {
-      window.location.href = 'standings.html';
-      return;
-    }
+  // Wait for the real login session. On a protected page with no login this
+  // never resolves (the browser is sent to the login page instead).
+  const player = await window.cvcReady;
+  if (!player) return;
+  setupNav();
+
+  // Block guest from admin page
+  if (player.is_guest && pageName() === 'admin.html') {
+    window.location.href = 'standings.html';
   }
 });

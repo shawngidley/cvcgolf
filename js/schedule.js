@@ -3,6 +3,7 @@
 let allTournaments = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadSchedule();
   setupFilters();
 });
@@ -44,8 +45,8 @@ function renderSchedule(tournaments) {
     return `
       <div class="${classes}"${idAttr}>
         <div class="t-week">Week ${t.week_number}</div>
-        <div class="t-name">${t.name}</div>
-        <div class="t-course">${t.course || ''} &mdash; ${t.location || ''}</div>
+        <div class="t-name">${escapeHtml(t.name)}</div>
+        <div class="t-course">${escapeHtml(t.course || '')} &mdash; ${escapeHtml(t.location || '')}</div>
         <div class="t-details">
           <span>${formatDateRange(t.start_date, t.end_date)}</span>
           <span>$${t.purse_millions}M</span>

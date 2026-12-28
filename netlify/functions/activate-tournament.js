@@ -1,12 +1,9 @@
 // Netlify scheduled function - Auto-activate tournament when first tee time passes
 // Runs every hour on Thursdays. No-op if a tournament is already active.
 
-const { createClient } = require('@supabase/supabase-js');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 exports.handler = async () => {
   console.log('[activate-tournament] Starting check...');

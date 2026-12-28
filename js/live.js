@@ -6,7 +6,8 @@ let countdownInterval = null;
 let nextRefreshAt = null;
 const REFRESH_MS = 5 * 60 * 1000; // 5 minutes
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   fetchLiveScores();
   document.getElementById('refreshBtn').addEventListener('click', fetchLiveScores);
 });
@@ -15,7 +16,7 @@ async function fetchLiveScores() {
   document.getElementById('refreshBtn').disabled = true;
 
   try {
-    const res = await fetch('/.netlify/functions/get-live-scores');
+    const res = await authedFetch('/.netlify/functions/get-live-scores');
     const data = await res.json();
 
     if (!data.success) {
@@ -62,7 +63,7 @@ function renderLiveScores() {
       ? '<span class="live-badge live-badge-final">FINAL</span>'
       : '<span class="live-badge live-badge-pre">UPCOMING</span>';
 
-  document.getElementById('liveTournament').innerHTML = `${d.tournament.name} ${badge}`;
+  document.getElementById('liveTournament').innerHTML = `${escapeHtml(d.tournament.name)} ${badge}`;
   document.getElementById('liveRound').textContent = d.round_display || '';
   document.getElementById('liveUpdated').textContent = `Updated ${new Date(d.updated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
 
@@ -99,22 +100,22 @@ function renderLiveScores() {
         if (!isNaN(thruNum) && thruNum > 0 && thruNum < 18) {
           thruDisplay = `<div class="live-golfer-thru">Thru ${thruNum}</div>`;
         } else if (g.teeTime && g.teeTime !== '-' && g.teeTime !== 'undefined') {
-          thruDisplay = `<div class="live-golfer-thru">${g.teeTime}</div>`;
+          thruDisplay = `<div class="live-golfer-thru">${escapeHtml(g.teeTime)}</div>`;
         }
       }
       const earningsDisplay = g.earnings > 0 ? `<div class="live-golfer-earnings">${formatCurrency(g.earnings)}</div>` : '';
       const todayClass = getScoreClass(g.today);
-      const todayDisplay = g.today && g.today !== '-' ? `<span class="live-golfer-today ${todayClass}">(${g.today})</span>` : '';
+      const todayDisplay = g.today && g.today !== '-' ? `<span class="live-golfer-today ${todayClass}">(${escapeHtml(g.today)})</span>` : '';
       if (g.isWD) {
         return `<td class="live-golfer-cell live-cut">
-          <div class="live-golfer-name">${gLastName}</div>
+          <div class="live-golfer-name">${escapeHtml(gLastName)}</div>
           <div class="live-golfer-score" style="color:var(--red);">WD</div>
         </td>`;
       }
       return `<td class="live-golfer-cell${cutClass}">
-        <div class="live-golfer-name">${gLastName}</div>
-        <div class="live-golfer-score ${scoreClass}">${g.scoreToPar} ${todayDisplay}</div>
-        <div class="live-golfer-pos">${g.position}</div>
+        <div class="live-golfer-name">${escapeHtml(gLastName)}</div>
+        <div class="live-golfer-score ${scoreClass}">${escapeHtml(g.scoreToPar)} ${todayDisplay}</div>
+        <div class="live-golfer-pos">${escapeHtml(g.position)}</div>
         ${thruDisplay}
         ${earningsDisplay}
       </td>`;
@@ -122,7 +123,7 @@ function renderLiveScores() {
 
     return `<tr class="${isMe ? 'live-my-row' : ''} ${rankClass}">
       <td class="live-rank">${o.rank}</td>
-      <td class="live-owner"><strong>${displayName}</strong></td>
+      <td class="live-owner"><strong>${escapeHtml(displayName)}</strong></td>
       ${golferCells}
       <td class="live-total-cell">${formatCurrency(o.liveTotal)}</td>
     </tr>`;
@@ -155,18 +156,18 @@ function renderLiveScores() {
           thruDisplay = `Thru ${thruNum}`;
         } else if (g.teeTime && g.teeTime !== '-' && g.teeTime !== 'undefined') {
           // Not started yet — show tee time from shortDetail
-          thruDisplay = g.teeTime;
+          thruDisplay = escapeHtml(g.teeTime);
         } else if (g.thru && g.thru !== '-' && g.thru !== '0' && g.thru !== 'undefined') {
-          thruDisplay = g.thru;
+          thruDisplay = escapeHtml(g.thru);
         }
       }
 
       return `<div class="live-mobile-golfer${cutClass}">
-        <span class="live-mobile-gname">${gLastName}</span>
-        <span class="live-mobile-gscore ${scoreClass}">${g.scoreToPar}</span>
-        <span class="live-mobile-gtoday ${getScoreClass(g.today)}">${g.today && g.today !== '-' ? `(${g.today})` : ''}</span>
+        <span class="live-mobile-gname">${escapeHtml(gLastName)}</span>
+        <span class="live-mobile-gscore ${scoreClass}">${escapeHtml(g.scoreToPar)}</span>
+        <span class="live-mobile-gtoday ${getScoreClass(g.today)}">${g.today && g.today !== '-' ? `(${escapeHtml(g.today)})` : ''}</span>
         <span class="live-mobile-gthru">${thruDisplay}</span>
-        <span class="live-mobile-gpos">${g.position}</span>
+        <span class="live-mobile-gpos">${escapeHtml(g.position)}</span>
         <span class="live-mobile-gearnings">${formatCurrency(g.earnings)}</span>
       </div>`;
     }).join('');
@@ -174,7 +175,7 @@ function renderLiveScores() {
     return `<div class="live-mobile-card ${isMe ? 'live-my-row' : ''} ${rankClass}" onclick="this.classList.toggle('expanded')">
       <div class="live-mobile-header">
         <span class="live-mobile-rank">${o.rank}</span>
-        <span class="live-mobile-name"><strong>${displayName}</strong></span>
+        <span class="live-mobile-name"><strong>${escapeHtml(displayName)}</strong></span>
         <span class="live-mobile-total">${formatCurrency(o.liveTotal)}</span>
       </div>
       <div class="live-mobile-detail">${golferRows}</div>

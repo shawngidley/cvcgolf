@@ -2,23 +2,25 @@
 -- 14 Players, 27 Tournaments (Feb-Aug), 100+ Golfers, Weeks 1-8 Historical
 
 -- ============================================
--- PLAYERS (14 members with passwords)
+-- PLAYERS (14 members). No real passwords live in this file: every player logs in
+-- through Supabase Auth. Run scripts/create-auth-users.js to create the accounts and
+-- generate random temporary passwords (written to a git-ignored local file).
 -- ============================================
 INSERT INTO players (name, password, is_commissioner) VALUES
-  ('Scott Nelson', 'nelson2026', FALSE),
-  ('Scott Tomko', 'tomko2026', FALSE),
-  ('Steve Walker', 'walker2026', FALSE),
-  ('Matt Federer', 'federer2026', FALSE),
-  ('Shawn Gidley', 'gidley2026', TRUE),
-  ('Joe Cas', 'cas2026', FALSE),
-  ('David Sotka', 'sotka2026', FALSE),
-  ('Jamie Yane', 'yane2026', FALSE),
-  ('Keith Cromer', 'cromer2026', FALSE),
-  ('Jack Ehrbar', 'ehrbar2026', FALSE),
-  ('Dave Sutton', 'sutton2026', FALSE),
-  ('Dan Osicki', 'dosicki2026', FALSE),
-  ('Josh Osicki', 'josicki2026', FALSE),
-  ('Matt Janssen', 'janssen2026', FALSE)
+  ('Scott Nelson', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Scott Tomko', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Steve Walker', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Matt Federer', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Shawn Gidley', '(unused: login is handled by Supabase Auth)', TRUE),
+  ('Joe Cas', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('David Sotka', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Jamie Yane', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Keith Cromer', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Jack Ehrbar', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Dave Sutton', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Dan Osicki', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Josh Osicki', '(unused: login is handled by Supabase Auth)', FALSE),
+  ('Matt Janssen', '(unused: login is handled by Supabase Auth)', FALSE)
 ON CONFLICT (name) DO NOTHING;
 
 -- ============================================

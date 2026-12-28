@@ -1,15 +1,13 @@
 // Netlify function - Get live tournament scores for CVC Fantasy Golf
-const { createClient } = require('@supabase/supabase-js');
 const { getSchedule, getLeaderboard, findScheduleEntry, findGolferMatch, buildPlayersFromLeaderboard } = require('./lib/rapidapi-golf');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const { authenticate } = require('./lib/auth');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 const HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Content-Type': 'application/json'
 };
 
@@ -218,6 +216,15 @@ async function getEffectivePurse(tournament) {
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: HEADERS, body: '' };
 
+  // Who is calling? Verified against Supabase Auth BEFORE any work or cached data.
+  let auth;
+  try {
+    auth = await authenticate(event, supabase, HEADERS);
+  } catch (err) {
+    return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ success: false, error: err.message }) };
+  }
+  if (!auth.ok) return auth.response;
+
   try {
     // Get current tournament
     const { data: tournamentRows } = await supabase
@@ -240,7 +247,11 @@ exports.handler = async (event) => {
     } else {
       lockDate = new Date(tournament.start_date + 'T00:00:00');
     }
-    const isLocked = tournament.picks_locked || tournament.is_complete || new Date() >= lockDate;
+    // Same definition of "locked" the database uses for saving lineups and for
+    // letting other owners see picks: picks_locked OR is_complete OR first tee time passed.
+    let isLocked = tournament.picks_locked || tournament.is_complete || new Date() >= lockDate;
+    const { data: dbLocked, error: dbLockError } = await supabase.rpc('tournament_is_locked', { p_tournament_id: tournament.id });
+    if (!dbLockError && typeof dbLocked === 'boolean') isLocked = dbLocked;
 
     if (!isLocked) {
       return {

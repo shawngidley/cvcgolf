@@ -1,10 +1,11 @@
-// CVC Fantasy Golf 2026 - Usage Tracker
+// CVC Fantasy Golf - Usage Tracker
 
 let usageSortCol = 2; // Times Used column
 let usageSortDir = 'desc';
 let usageRowData = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadPlayerDropdown();
   document.getElementById('usagePlayerSelect').addEventListener('change', loadUsage);
 
@@ -33,29 +34,51 @@ async function loadUsage() {
   const playerId = document.getElementById('usagePlayerSelect').value;
   if (!playerId) return;
 
-  // Get this player's lineups with golfer and tournament info
+  const summary = document.getElementById('usageSummary');
+  const tbody = document.getElementById('usageBody');
+
+  // Which season, and is this week's lineup still open? An open (unlocked)
+  // current week is left out so this page shows PAST lineups only. The Lineup
+  // page and the save check call the same database function, so all three agree.
+  const { data: currentRows } = await supabaseClient
+    .from('tournaments').select('id, season').eq('is_current', true).limit(1);
+  const current = currentRows && currentRows[0];
+  let season = current ? current.season : null;
+  let excludeTournamentId = null;
+  if (current) {
+    const { data: isLockedNow } = await supabaseClient.rpc('tournament_is_locked', { p_tournament_id: current.id });
+    if (isLockedNow === false) excludeTournamentId = current.id;
+  }
+
+  const { data: counts, error: countsError } = await supabaseClient.rpc('golfer_usage_counts', {
+    p_player_id: parseInt(playerId),
+    p_season: season,
+    p_exclude_tournament_id: excludeTournamentId
+  });
+  if (countsError) {
+    tbody.innerHTML = '<tr><td colspan="7" class="loading">Could not load usage. Please refresh.</td></tr>';
+    summary.style.display = 'none';
+    return;
+  }
+  const countMap = {};
+  (counts || []).forEach(c => { countMap[c.golfer_id] = c; });
+
+  // Lineups the logged-in user is allowed to see for this player (own: all;
+  // others: only locked weeks) - used for names, salaries and earnings.
   const { data: lineups } = await supabaseClient
     .from('lineups')
-    .select('golfer_id, tournament_id, golfers(name, salary, is_liv), tournaments(is_major)')
+    .select('golfer_id, tournament_id, golfers(name, salary, is_liv), tournaments(is_major, season, is_complete, picks_locked)')
     .eq('player_id', playerId);
 
-  // Get all golfer_earnings
   const { data: golferEarnings } = await supabaseClient
     .from('golfer_earnings')
     .select('golfer_id, tournament_id, earnings');
 
-  // Only count picks from finalized tournaments (locked or complete)
-  const { data: finalizedTournaments } = await supabaseClient
-    .from('tournaments')
-    .select('id, is_complete, picks_locked')
-    .or('is_complete.eq.true,picks_locked.eq.true');
-  const finalizedIds = new Set((finalizedTournaments || []).map(t => t.id));
-  const completedIds = new Set((finalizedTournaments || []).filter(t => t.is_complete).map(t => t.id));
+  const seasonLineups = (lineups || []).filter(l =>
+    (season == null || (l.tournaments && l.tournaments.season === season)) &&
+    l.tournament_id !== excludeTournamentId);
 
-  const summary = document.getElementById('usageSummary');
-  const tbody = document.getElementById('usageBody');
-
-  if (!lineups || lineups.length === 0) {
+  if (seasonLineups.length === 0) {
     tbody.innerHTML = '<tr><td colspan="7" class="loading">No usage data yet</td></tr>';
     summary.style.display = 'none';
     return;
@@ -63,38 +86,30 @@ async function loadUsage() {
 
   // Build earnings lookup
   const earningsMap = {};
-  if (golferEarnings) {
-    golferEarnings.forEach(ge => {
-      earningsMap[`${ge.golfer_id}-${ge.tournament_id}`] = parseFloat(ge.earnings || 0);
-    });
-  }
+  (golferEarnings || []).forEach(ge => {
+    earningsMap[`${ge.golfer_id}-${ge.tournament_id}`] = parseFloat(ge.earnings || 0);
+  });
 
-  // Aggregate usage per golfer
+  // One row per golfer. Times used / majors come from the database function.
   const usageByGolfer = {};
-  lineups.forEach(l => {
+  seasonLineups.forEach(l => {
     if (!usageByGolfer[l.golfer_id]) {
+      const c = countMap[l.golfer_id] || { times_used: 0, major_uses: 0 };
       usageByGolfer[l.golfer_id] = {
         golfer_id: l.golfer_id,
         name: l.golfers?.name || '-',
         salary: l.golfers?.salary || 0,
         is_liv: l.golfers?.is_liv || false,
-        times_used: 0,
-        major_uses: 0,
+        times_used: c.times_used,
+        major_uses: c.major_uses,
         total_earnings: 0
       };
     }
-    const earningsKey = `${l.golfer_id}-${l.tournament_id}`;
-    if (!finalizedIds.has(l.tournament_id)) return;
-    const isComplete = completedIds.has(l.tournament_id);
-    const started = earningsKey in earningsMap;
-    // For complete tournaments, only count if golfer started (WD before start = no usage)
-    if (!isComplete || started) {
-      usageByGolfer[l.golfer_id].times_used++;
-      if (l.tournaments?.is_major) {
-        usageByGolfer[l.golfer_id].major_uses++;
-      }
+    // Earnings only from weeks that are finished or locked
+    const t = l.tournaments || {};
+    if (t.is_complete || t.picks_locked) {
+      usageByGolfer[l.golfer_id].total_earnings += earningsMap[`${l.golfer_id}-${l.tournament_id}`] || 0;
     }
-    usageByGolfer[l.golfer_id].total_earnings += earningsMap[earningsKey] || 0;
   });
 
   usageRowData = Object.values(usageByGolfer);
@@ -174,7 +189,7 @@ function renderUsageTable() {
     const barWidth = (u.times_used / maxUsed) * 100;
     return `
       <tr>
-        <td class="usage-golfer-col"><strong>${u.name}</strong></td>
+        <td class="usage-golfer-col"><strong>${escapeHtml(u.name)}</strong></td>
         <td>$${u.salary}</td>
         <td>${u.times_used}/${u.maxUses}</td>
         <td>${u.major_uses}/2</td>

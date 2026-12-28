@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cvc-golf-v17';
+const CACHE_NAME = 'cvc-golf-v18';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -56,16 +56,30 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  // Network first for API calls, cache first for assets
-  if (event.request.url.includes('supabase.co') ||
-      event.request.url.includes('netlify') ||
-      event.request.url.includes('espn.com')) {
-    // Always go to network for API calls
-    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
-  } else {
-    // Cache first for static assets
-    event.respondWith(
-      caches.match(event.request).then(cached => cached || fetch(event.request))
-    );
+  // Only GETs are cached. Anything else (login, lineup saves) goes straight to the network untouched.
+  if (event.request.method !== 'GET') return;
+
+  const url = event.request.url;
+
+  // API / login / data calls: always the network, never a stored copy.
+  if (url.includes('supabase.co') || url.includes('netlify') || url.includes('espn.com')) {
+    event.respondWith(fetch(event.request));
+    return;
   }
+
+  // Site files (pages, scripts, styles): network FIRST so a phone that still has an
+  // old copy of the app gets the new login page and scripts as soon as it is online,
+  // and only falls back to the saved copy when offline. (The old cache-first rule
+  // could keep serving a stale app after a security update.)
+  event.respondWith(
+    fetch(event.request)
+      .then(response => {
+        if (response && response.ok && new URL(url).origin === self.location.origin) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
+  );
 });

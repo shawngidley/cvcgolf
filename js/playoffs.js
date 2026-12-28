@@ -17,6 +17,7 @@ const PLAYOFF_FIELD_SIZE = 6;
 const REG_SEASON_BONUS_CAP = 400000;
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadPlayoffs();
 });
 
@@ -178,7 +179,7 @@ function statusPill(status) {
     'RUNNER-UP': 'status-advanced',
     'IN PROGRESS': 'status-progress'
   };
-  return `<span class="playoff-status-pill ${map[status] || 'status-progress'}">${status}</span>`;
+  return `<span class="playoff-status-pill ${map[status] || 'status-progress'}">${escapeHtml(status)}</span>`;
 }
 
 function rowClassFor(status) {
@@ -202,7 +203,7 @@ function renderSemifinalTable(results) {
     return `
       <tr class="${rowClassFor(r.status)}">
         <td class="rank-cell">${i + 1}</td>
-        <td><strong>${r.name}</strong></td>
+        <td><strong>${escapeHtml(r.name)}</strong></td>
         <td class="currency"><strong>${formatCurrency(r.total)}</strong></td>
         ${weekCells}
         <td class="currency">${r.tiebreaker ? formatCurrency(r.tiebreaker) : '-'}</td>
@@ -221,7 +222,7 @@ function renderEliminationTable(results) {
   tbody.innerHTML = results.map((r, i) => `
     <tr class="${rowClassFor(r.status)}">
       <td class="rank-cell">${i + 1}</td>
-      <td><strong>${r.name}</strong></td>
+      <td><strong>${escapeHtml(r.name)}</strong></td>
       <td class="currency"><strong>${formatCurrency(r.wk1)}</strong></td>
       <td class="currency">${r.tiebreaker ? formatCurrency(r.tiebreaker) : '-'}</td>
       <td style="text-align:center">${statusPill(r.status)}</td>
@@ -238,7 +239,7 @@ function renderChampionshipTable(results) {
   tbody.innerHTML = results.map((r, i) => `
     <tr class="${rowClassFor(r.status)}">
       <td class="rank-cell">${i + 1}</td>
-      <td><strong>${r.name}</strong></td>
+      <td><strong>${escapeHtml(r.name)}</strong></td>
       <td class="currency">${r.wk2 === null ? '-' : formatCurrency(r.wk2)}</td>
       <td class="currency">${r.wk3 === null ? '-' : formatCurrency(r.wk3)}</td>
       <td class="currency"><strong>${formatCurrency(r.total)}</strong></td>

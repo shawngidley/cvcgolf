@@ -2,13 +2,10 @@
 // Runs Mon + Tue at 1 PM ET to catch official payouts posted after Sunday finalization
 // Only writes to results when the Live Golf Data API returns actual dollar amounts (not calculated estimates)
 
-const { createClient } = require('@supabase/supabase-js');
 const { getSchedule, getEarnings, findScheduleEntry, buildPlayersFromLeaderboard, findGolferMatch, getLeaderboard } = require('./lib/rapidapi-golf');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 function parseScoreToPar(scoreStr) {
   if (!scoreStr || scoreStr === 'E') return 0;

@@ -7,6 +7,7 @@ let breakdownPlayerOrder = [];
 let breakdownPlayerAbbrevs = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadTournaments();
   document.getElementById('tournamentSelect').addEventListener('change', loadBreakdown);
 });
@@ -141,11 +142,11 @@ function renderBreakdownTable() {
   function headerTh(label, colKey, extraClass) {
     const arrow = colKey === breakdownSortCol ? (breakdownSortDir === 'asc' ? ' \u2191' : ' \u2193') : ' \u2195';
     const activeClass = colKey === breakdownSortCol ? ' sortable-active' : '';
-    return `<th class="sortable-th ${extraClass}${activeClass}" data-sort-col="${colKey}">${label}${arrow}</th>`;
+    return `<th class="sortable-th ${extraClass}${activeClass}" data-sort-col="${colKey}">${escapeHtml(label)}${arrow}</th>`;
   }
 
   thead.innerHTML = headerTh('Golfer', 'name', 'breakdown-golfer-col') +
-    breakdownPlayerOrder.map((_, i) => `<th class="breakdown-player-th"><div class="rotated-header">${breakdownPlayerAbbrevs[i]}</div></th>`).join('') +
+    breakdownPlayerOrder.map((_, i) => `<th class="breakdown-player-th"><div class="rotated-header">${escapeHtml(breakdownPlayerAbbrevs[i])}</div></th>`).join('') +
     headerTh('Total', 'count', 'breakdown-total-th') +
     headerTh('Earnings', 'earnings', 'breakdown-earnings-th');
 
@@ -188,7 +189,7 @@ function renderBreakdownTable() {
       return `<td class="breakdown-cell">${picked ? '<span class="breakdown-x">x</span>' : ''}</td>`;
     }).join('');
     return `<tr class="${rowClass}${highlightClass}">
-      <td class="breakdown-golfer-col"><strong>${g.name}</strong></td>
+      <td class="breakdown-golfer-col"><strong>${escapeHtml(g.name)}</strong></td>
       ${cells}
       <td class="breakdown-total-cell">${g.count}</td>
       <td class="breakdown-earnings-cell">${g.earnings > 0 ? formatCurrency(g.earnings) : '<span style="color:var(--gray-400);">&mdash;</span>'}</td>

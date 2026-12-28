@@ -1,4 +1,8 @@
-// CVC Fantasy Golf 2026 - Lineup Page
+// CVC Fantasy Golf - Lineup Page
+//
+// The browser only DISPLAYS the rules here. Saving goes through the database
+// function save_lineup(), which re-checks everything (lock time, golfer count,
+// cap, usage limits, playoff field) and replaces the old lineup in one step.
 
 let SALARY_CAP = 100;
 let MAX_PICKS = 5;
@@ -22,6 +26,7 @@ let inFieldSet = null;      // Set of normalized names in this week's ESPN field
 let fieldFilterMode = 'all'; // 'field' = this week's field only, 'all' = every golfer
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   const player = getCurrentPlayer();
   if (!player) return;
 
@@ -52,7 +57,7 @@ async function loadCurrentTournament() {
   }
 
   const info = document.getElementById('tournamentInfo');
-  info.innerHTML = `<strong>Week ${currentTournament.week_number}: ${currentTournament.name}</strong> &mdash; ${currentTournament.course} &mdash; ${formatDateRange(currentTournament.start_date, currentTournament.end_date)}`;
+  info.innerHTML = `<strong>Week ${escapeHtml(currentTournament.week_number)}: ${escapeHtml(currentTournament.name)}</strong> &mdash; ${escapeHtml(currentTournament.course)} &mdash; ${escapeHtml(formatDateRange(currentTournament.start_date, currentTournament.end_date))}`;
 
   isPlayoffWeek = currentTournament.week_number >= PLAYOFF_WEEK_START && currentTournament.week_number <= PLAYOFF_WEEK_END;
   const tiebreakerCard = document.getElementById('tiebreakerCard');
@@ -169,7 +174,7 @@ function rebuildSalaryFilter() {
   const currentVal = salaryFilter.value;
   const salarySet = [...new Set(allGolfers.map(g => g.salary))].sort((a, b) => b - a);
   salaryFilter.innerHTML = '<option value="">All Salaries</option>' +
-    salarySet.map(s => `<option value="${s}">$${s}</option>`).join('');
+    salarySet.map(s => `<option value="${escapeHtml(s)}">$${escapeHtml(s)}</option>`).join('');
   salaryFilter.value = currentVal;
 }
 
@@ -207,60 +212,30 @@ async function mergeEspnField(fieldNames) {
   rebuildSalaryFilter();
 }
 
+// Usage comes from the SAME database function the Usage page and the save check
+// use (golfer_usage_counts), so the three can never disagree. The lineup being
+// edited this week is excluded - replacing it never counts against you.
 async function loadGolferUsage() {
   const player = getCurrentPlayer();
   if (!player) return;
   golferUsageMap = {};
+  if (!currentTournament) return;
 
-  const { data: allLineups } = await supabaseClient
-    .from('lineups')
-    .select('golfer_id, tournament_id')
-    .eq('player_id', player.id);
-
-  const { data: golferEarnings, error: earningsError } = await supabaseClient
-    .from('golfer_earnings')
-    .select('golfer_id, tournament_id');
-
-  const { data: completedTournaments } = await supabaseClient
-    .from('tournaments')
-    .select('id')
-    .eq('is_complete', true);
-
-  const completedIds = new Set((completedTournaments || []).map(t => t.id));
-  const earningsOk = !earningsError && Array.isArray(golferEarnings) && golferEarnings.length > 0;
-  const earningsSet = new Set((golferEarnings || []).map(ge => `${ge.golfer_id}-${ge.tournament_id}`));
-
-  if (allLineups) {
-    allLineups.forEach(l => {
-      if (!golferUsageMap[l.golfer_id]) {
-        golferUsageMap[l.golfer_id] = { times_used: 0, major_uses: 0 };
-      }
-      const isComplete = earningsOk && completedIds.has(l.tournament_id);
-      const started = earningsSet.has(`${l.golfer_id}-${l.tournament_id}`);
-      if (!isComplete || started) {
-        golferUsageMap[l.golfer_id].times_used++;
-      }
-    });
+  const { data, error } = await supabaseClient.rpc('golfer_usage_counts', {
+    p_player_id: player.id,
+    p_season: currentTournament.season,
+    p_exclude_tournament_id: currentTournament.id
+  });
+  if (error) {
+    console.error('[lineup] could not load golfer usage', error);
+    const msg = document.getElementById('lineupMsg');
+    msg.textContent = 'Could not load your golfer usage counts. Refresh before picking.';
+    msg.className = 'lineup-msg error';
+    return;
   }
-
-  const { data: majorLineups } = await supabaseClient
-    .from('lineups')
-    .select('golfer_id, tournament_id, tournaments!inner(is_major)')
-    .eq('player_id', player.id)
-    .eq('tournaments.is_major', true);
-
-  if (majorLineups) {
-    majorLineups.forEach(l => {
-      if (!golferUsageMap[l.golfer_id]) {
-        golferUsageMap[l.golfer_id] = { times_used: 0, major_uses: 0 };
-      }
-      const isComplete = earningsOk && completedIds.has(l.tournament_id);
-      const started = earningsSet.has(`${l.golfer_id}-${l.tournament_id}`);
-      if (!isComplete || started) {
-        golferUsageMap[l.golfer_id].major_uses++;
-      }
-    });
-  }
+  (data || []).forEach(u => {
+    golferUsageMap[u.golfer_id] = { times_used: u.times_used, major_uses: u.major_uses };
+  });
 }
 
 async function loadExistingLineup() {
@@ -309,7 +284,7 @@ async function loadExistingTiebreaker() {
 
 async function loadWDStatus() {
   try {
-    const res = await fetch('/.netlify/functions/get-wd-status');
+    const res = await authedFetch('/.netlify/functions/get-wd-status');
     if (!res.ok) {
       console.log('[lineup] get-wd-status request failed:', res.status);
       return;
@@ -387,7 +362,7 @@ function updateUI() {
       slot.classList.add('filled');
       const nameEl = slot.querySelector('.slot-name');
       if (wdStatusMap[golfer.name]) {
-        nameEl.innerHTML = `${golfer.name} <span class="wd-badge">WD</span>`;
+        nameEl.innerHTML = `${escapeHtml(golfer.name)} <span class="wd-badge">WD</span>`;
       } else {
         nameEl.textContent = golfer.name;
       }
@@ -489,16 +464,16 @@ function renderGolferPool() {
     }
 
     const wdBadge = wdStatusMap[g.name] ? ' <span class="wd-badge">WD</span>' : '';
-    const teeTime = teeTimeMap[g.name] ? `<span class="g-tee-time">${teeTimeMap[g.name]}</span>` : '';
+    const teeTime = teeTimeMap[g.name] ? `<span class="g-tee-time">${escapeHtml(teeTimeMap[g.name])}</span>` : '';
     const fieldBadge = g.isFieldOnly ? '<span class="g-field-badge">Field</span>' : '';
     return `<div class="golfer-row ${isSelected ? 'selected' : ''} ${disabled ? 'disabled' : ''} ${maxedOut ? 'maxed-out' : ''} ${majorMaxed && !maxedOut ? 'major-maxed' : ''}"
-      data-id="${g.id}" data-name="${g.name}" data-salary="${g.salary}" data-field-only="${g.isFieldOnly ? '1' : ''}">
-      <span class="g-name">${g.name}${wdBadge}</span>
+      data-id="${escapeHtml(g.id)}" data-name="${escapeHtml(g.name)}" data-salary="${escapeHtml(g.salary)}" data-field-only="${g.isFieldOnly ? '1' : ''}">
+      <span class="g-name">${escapeHtml(g.name)}${wdBadge}</span>
       ${teeTime}
       ${fieldBadge}
       ${majorBadge}
       ${usageBadge}
-      <span class="g-salary">$${g.salary}</span>
+      <span class="g-salary">$${escapeHtml(g.salary)}</span>
     </div>`;
   }).join('');
 
@@ -528,7 +503,7 @@ function renderTiebreakerSlot() {
   if (selectedTiebreaker) {
     slot.classList.remove('empty');
     slot.classList.add('filled');
-    slot.innerHTML = `<span class="slot-name">${selectedTiebreaker.name}</span><span class="slot-salary">Tiebreaker</span>`;
+    slot.innerHTML = `<span class="slot-name">${escapeHtml(selectedTiebreaker.name)}</span><span class="slot-salary">Tiebreaker</span>`;
     slot.onclick = isLocked ? null : () => {
       selectedTiebreaker = null;
       renderTiebreakerSlot();
@@ -574,11 +549,11 @@ function renderTiebreakerList() {
     const isSelected = selectedTiebreaker?.id === g.id;
     const wdBadge = wdStatusMap[g.name] ? ' <span class="wd-badge">WD</span>' : '';
     const fieldBadge = g.isFieldOnly ? '<span class="g-field-badge">Field</span>' : '';
-    return `<div class="golfer-row ${isSelected ? 'selected' : ''}" data-id="${g.id}" data-name="${g.name}">
-      <span class="g-name">${g.name}${wdBadge}</span>
+    return `<div class="golfer-row ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(g.id)}" data-name="${escapeHtml(g.name)}">
+      <span class="g-name">${escapeHtml(g.name)}${wdBadge}</span>
       ${fieldBadge}
       <span class="g-usage ${getUsageClass(usage.times_used)}">${usageLabel}</span>
-      <span class="g-salary">$${g.salary}</span>
+      <span class="g-salary">$${escapeHtml(g.salary)}</span>
     </div>`;
   }).join('');
 
@@ -616,9 +591,11 @@ function removeGolfer(slot) {
 async function submitLineup() {
   if (isGuest()) { showGuestToast(); return; }
   if (isLocked || !currentTournament) return;
-  const player = getCurrentPlayer();
   const msg = document.getElementById('lineupMsg');
+  const submitBtn = document.getElementById('submitLineup');
 
+  // Quick friendly checks. The database repeats ALL of these (and more), so
+  // these are only here to save a round trip.
   if (selectedGolfers.length !== MAX_PICKS) {
     msg.textContent = `Select exactly ${MAX_PICKS} golfers.`;
     msg.className = 'lineup-msg error';
@@ -637,49 +614,35 @@ async function submitLineup() {
     return;
   }
 
-  // Delete existing lineup
-  await supabaseClient
-    .from('lineups')
-    .delete()
-    .eq('player_id', player.id)
-    .eq('tournament_id', currentTournament.id);
+  // One database call saves the lineup AND the tiebreaker together. The player
+  // is taken from the login session on the server - it is not sent from here.
+  // If any check fails, your previous lineup stays exactly as it was.
+  const golferIds = [...selectedGolfers].sort((x, y) => x.slot - y.slot).map(g => g.id);
+  submitBtn.disabled = true;
+  msg.textContent = 'Saving...';
+  msg.className = 'lineup-msg';
 
-  // Insert new
-  const rows = selectedGolfers.map(g => ({
-    player_id: player.id,
-    tournament_id: currentTournament.id,
-    golfer_id: g.id,
-    slot: g.slot
-  }));
-
-  const { error } = await supabaseClient.from('lineups').insert(rows);
+  const { error } = await supabaseClient.rpc('save_lineup', {
+    p_tournament_id: currentTournament.id,
+    p_golfer_ids: golferIds,
+    p_tiebreaker_golfer_id: isPlayoffWeek ? selectedTiebreaker.id : null
+  });
 
   if (error) {
-    msg.textContent = 'Error saving lineup: ' + error.message;
+    msg.textContent = error.message + ' Your previous lineup (if any) was not changed.';
     msg.className = 'lineup-msg error';
+    updateUI();   // re-enables the button if the lineup is still valid
     return;
   }
 
-  if (isPlayoffWeek && selectedTiebreaker) {
-    const { error: tbError } = await supabaseClient
-      .from('playoff_lineups')
-      .upsert({
-        player_id: player.id,
-        tournament_id: currentTournament.id,
-        tiebreaker_golfer_id: selectedTiebreaker.id
-      }, { onConflict: 'player_id,tournament_id' });
+  // Reload from the database so what is on screen is what was really saved,
+  // and the usage badges are fresh.
+  await loadGolferUsage();
+  await loadExistingLineup();
+  updateUI();
 
-    if (tbError) {
-      msg.textContent = 'Lineup saved, but the tiebreaker failed to save: ' + tbError.message;
-      msg.className = 'lineup-msg error';
-      return;
-    }
-
-    msg.textContent = `Lineup saved successfully! Tiebreaker: ${selectedTiebreaker.name}`;
-    msg.className = 'lineup-msg success';
-    return;
-  }
-
-  msg.textContent = 'Lineup saved successfully!';
+  msg.textContent = isPlayoffWeek
+    ? `Lineup saved successfully! Tiebreaker: ${selectedTiebreaker.name}`
+    : 'Lineup saved successfully!';
   msg.className = 'lineup-msg success';
 }

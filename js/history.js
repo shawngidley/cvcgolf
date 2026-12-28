@@ -6,6 +6,7 @@ let historyRowData = [];
 let historyWinners = []; // [{ player_id, name }] — this week's high earner(s); ties list more than one
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadDropdowns();
   document.getElementById('weekSelect').addEventListener('change', loadWeekData);
   document.getElementById('playerFilter').addEventListener('change', loadWeekData);
@@ -109,11 +110,11 @@ async function loadWeekData() {
   const tieNote = historyWinners.length > 1 ? ' each' : '';
 
   document.getElementById('weekMeta').innerHTML = `
-    <span>${tournament.course}</span>
+    <span>${escapeHtml(tournament.course)}</span>
     <span>${formatDateRange(tournament.start_date, tournament.end_date)}</span>
     <span>Purse: $${tournament.purse_millions}M</span>
     ${tournament.is_major ? '<span class="t-badge badge-major">Major</span>' : ''}
-    ${historyWinners.length > 0 && bonusInfo ? `<span class="week-winner-badge">🏆 ${historyWinners.map(w => w.name).join(' & ')} — $${share} Bonus${tieNote}</span>` : ''}
+    ${historyWinners.length > 0 && bonusInfo ? `<span class="week-winner-badge">🏆 ${historyWinners.map(w => escapeHtml(w.name)).join(' & ')} — $${share} Bonus${tieNote}</span>` : ''}
   `;
 
   // Reset to default sort
@@ -141,10 +142,10 @@ async function loadWeekData() {
         return `
           <tr>
             <td class="rank-cell">${l.slot}</td>
-            <td><strong>${g?.name || '-'}</strong></td>
+            <td><strong>${escapeHtml(g?.name || '-')}</strong></td>
             <td>$${g?.salary || '-'}</td>
-            <td>${ge?.position || '-'}</td>
-            <td>${ge?.score || '-'}</td>
+            <td>${escapeHtml(ge?.position || '-')}</td>
+            <td>${escapeHtml(ge?.score || '-')}</td>
             <td class="currency">${formatCurrency(ge?.earnings || 0)}</td>
           </tr>`;
       }).join('');
@@ -208,16 +209,16 @@ function renderHistoryTable(playerFilter) {
   document.getElementById('weekStandingsBody').innerHTML = sorted.map((s, i) => {
     const highlight = playerFilter && s.player_id === parseInt(playerFilter) ? 'highlight' : '';
     const isMe = me && s.player_id === me.id ? 'my-row' : '';
-    const bestPickText = s.bestPick.earnings > 0 ? `${s.bestPick.name} (${formatCurrency(s.bestPick.earnings)})` : '-';
+    const bestPickText = s.bestPick.earnings > 0 ? `${escapeHtml(s.bestPick.name)} (${formatCurrency(s.bestPick.earnings)})` : '-';
     const trophy = historyWinners.some(w => w.player_id === s.player_id) ? ' 🏆' : '';
     return `
       <tr class="${highlight} ${isMe}">
         <td class="rank-cell">${i + 1}</td>
-        <td><strong>${s.name}${trophy}</strong></td>
+        <td><strong>${escapeHtml(s.name)}${trophy}</strong></td>
         <td class="currency">${formatCurrency(s.total_earnings)}</td>
         <td style="text-align:center">$${s.total_salary}</td>
         <td>${bestPickText}</td>
-        <td>${s.bestPick.earnings > 0 ? s.bestPick.position : '-'}</td>
+        <td>${s.bestPick.earnings > 0 ? escapeHtml(s.bestPick.position) : '-'}</td>
       </tr>`;
   }).join('') || '<tr><td colspan="6" class="loading">No scores</td></tr>';
 }

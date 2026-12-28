@@ -1,6 +1,7 @@
 // CVC Fantasy Golf 2026 - Money Page
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await Promise.all([loadEntryFees(), loadWeeklyBonuses()]);
 });
 
@@ -29,7 +30,7 @@ async function loadEntryFees() {
       : '';
 
     return `<tr>
-      <td><strong>${f.players?.name || '-'}</strong></td>
+      <td><strong>${escapeHtml(f.players?.name || '-')}</strong></td>
       <td style="text-align:center">$${f.amount}</td>
       <td style="text-align:center">${statusBadge} ${adminToggle}</td>
       <td style="text-align:center">${dateStr}</td>
@@ -135,10 +136,10 @@ async function loadWeeklyBonuses() {
     const typeClass = w.type === 'Major' ? 'money-major' : w.bonus === 40 ? 'money-signature' : 'money-fullfield';
     return `<tr>
       <td>Week ${w.week}</td>
-      <td>${w.name}</td>
-      <td style="text-align:center"><span class="${typeClass}">${w.type}</span></td>
+      <td>${escapeHtml(w.name)}</td>
+      <td style="text-align:center"><span class="${typeClass}">${escapeHtml(w.type)}</span></td>
       <td style="text-align:center">$${w.bonus}</td>
-      <td><strong>${w.winner}</strong></td>
+      <td><strong>${escapeHtml(w.winner)}</strong></td>
       <td style="text-align:center">${w.earnings > 0 ? formatCurrency(w.earnings) : '-'}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="6" class="loading">No completed tournaments yet</td></tr>';
@@ -335,7 +336,7 @@ async function loadWinningsTracker(players, playerBonuses) {
     }
 
     return `<tr>
-      <td><strong>${r.name}</strong></td>
+      <td><strong>${escapeHtml(r.name)}</strong></td>
       <td style="text-align:center">${bonusCell}</td>
       <td style="text-align:center">${regCell}</td>
       <td style="text-align:center">${playoffCell}</td>

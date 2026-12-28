@@ -1,13 +1,10 @@
 // Netlify scheduled function - Sync first tee time from the Live Golf Data API
 // Runs Wednesday 1pm ET. Falls back to 7am ET if tee times aren't posted yet.
 
-const { createClient } = require('@supabase/supabase-js');
 const { getSchedule, getLeaderboard, findScheduleEntry } = require('./lib/rapidapi-golf');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 // 7am EDT = 11:00 UTC (valid for April–November tournaments)
 const FALLBACK_HOUR_UTC = 11;

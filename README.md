@@ -34,25 +34,17 @@ A full-stack fantasy golf web application for the CVC (Chagrin Valley Conference
 - **Golfer usage limit** — max 5 uses per golfer per season
 - **Major usage limit** — max 2 uses per golfer across the 4 majors
 
-### 2026 Players & Passwords
+### Players & Logins
 
-| Player | Password |
-|--------|----------|
-| Scott Nelson | (redacted) |
-| Scott Tomko | (redacted) |
-| Steve Walker | (redacted) |
-| Matt Federer | (redacted) |
-| Shawn Gidley | (redacted) |
-| Joe Cas | (redacted) |
-| David Sotka | (redacted) |
-| Jamie Yane | (redacted) |
-| Keith Cromer | (redacted) |
-| Jack Ehrbar | (redacted) |
-| Dave Sutton | (redacted) |
-| Dan Osicki | (redacted) |
-| Josh Osicki | (redacted) |
-| Matt Janssen | (redacted) |
-| Guest | 0000 (read-only) |
+No passwords are stored in this repository. Each player logs in through **Supabase Auth**
+(pick your name, type your password). Accounts are created by `scripts/create-auth-users.js`,
+which generates a random temporary password for each person and writes them to a
+git-ignored local file. Owners must choose their own password the first time they log in
+(Guest is exempt). Guest is a read-only account with its own password.
+
+Players: Scott Nelson, Scott Tomko, Steve Walker, Matt Federer, Shawn Gidley, Joe Cas,
+David Sotka, Jamie Yane, Keith Cromer, Jack Ehrbar, Dave Sutton, Dan Osicki, Josh Osicki,
+Matt Janssen, plus Guest (read-only).
 
 ### Commissioners
 - **Shawn Gidley** (primary)
@@ -64,7 +56,7 @@ A full-stack fantasy golf web application for the CVC (Chagrin Valley Conference
 
 | Page | File | Description |
 |------|------|-------------|
-| Login | index.html | Player dropdown + password, Amen Corner background |
+| Login | index.html | Player dropdown + password (Supabase Auth), Amen Corner background |
 | Standings | standings.html | Season leaderboard, playoff cutline after 6th |
 | Playoffs | playoffs.html | Bracket, semifinal/finals standings, bonus tracker |
 | Live | live.html | Real-time tournament scoring by owner |
@@ -87,8 +79,8 @@ A full-stack fantasy golf web application for the CVC (Chagrin Valley Conference
 ### Tables
 
 ```
-players           — 14 players + guest, passwords, commissioner flags
-tournaments       — 27 tournaments with tee times, lock logic, type
+players           — 14 players + guest, commissioner flags, auth_user_id (link to the Supabase login)
+tournaments       — 27 tournaments per season (season column; unique per season + week), tee times, lock logic, type
 golfers           — 126 golfers with salary, tier, is_liv flag
 lineups           — Weekly lineup picks (player × tournament × golfer × slot)
 golfer_earnings   — Per-golfer earnings per tournament (finish, score, amount)
@@ -100,6 +92,7 @@ entry_fees        — $200 entry fee tracking per player
 weekly_bonuses    — Weekly high earner bonuses
 playoff_lineups   — Playoff lineups including tiebreaker golfer
 playoff_results   — Playoff round results and advancement status
+playoff_field     — Per season: which owners are still alive (last_week_alive). Commissioner-edited; save_lineup checks it
 ```
 
 ### SQL Migration Files (supabase/)
@@ -116,12 +109,35 @@ playoff_results   — Playoff round results and advancement status
 | add-tee-time.sql | first_tee_time column on tournaments |
 | add-money-tables.sql | entry_fees and weekly_bonuses tables |
 | add-playoff-tables.sql | playoff_lineups and playoff_results tables |
+| 2027-01-auth-setup.sql | Step 1 (additive): auth columns, season column, playoff_field, login/lock/usage/save functions |
+| 2027-02-lockdown.sql | Step 2: drops every old policy, enables RLS everywhere, least-access policies and grants |
+| 2027-03-drop-passwords.sql | Step 3 (last): permanently drops the old players.password column |
+| rollback-lockdown.sql | Quick undo for step 2 (restores the old open policies and grants) |
+| check-duplicate-lineups.sql | Read-only: finds the same golfer twice in one lineup |
+| snapshot-current-state.sql | Read-only: records current policies, grants and columns |
+| tests/lineup-security.sql | Rolled-back test of the lineup rules and the lockdown |
 
-### Security
-- Row Level Security (RLS) enabled on all tables
-- Public read policies on non-sensitive tables
-- Full access policies for app operations
-- Supabase API grants for anon, authenticated, service_role
+**Launch order and undo steps: see `supabase/LAUNCH-CHECKLIST.md`.** Do not run the 2027 files out of order.
+
+### Security (least access)
+- Login is Supabase Auth. The browser never decides who someone is: the database reads the
+  login session (`auth.uid()`), and the Netlify functions verify the login token.
+- After the lockdown (`2027-02-lockdown.sql`) the public anon key can read **nothing** except the
+  login-name list (`get_login_names()`: id, name, is_guest).
+- Logged-in users can read league data. Lineups and tiebreakers are visible to their owner and to
+  commissioners any time, and to everyone else only after that tournament locks
+  (`picks_locked`, `is_complete`, or first tee time passed - one shared `tournament_is_locked()` test).
+- `player_preferences` (phone numbers) is readable and editable only by that owner.
+- Only commissioners can change tournaments, golfers, results, earnings, scores, standings, usage,
+  bonuses, entry fees, playoff results and the playoff field. Nobody can change their own
+  `is_commissioner`, `is_guest` or `auth_user_id`. Guest can change nothing.
+- Lineups are saved only through `save_lineup()` (owners) or `admin_save_lineup()` (commissioner,
+  works after the lock). Browsers have no direct write access to `lineups` or `playoff_lineups`.
+- **New tables:** Supabase normally opens new tables to everyone. The lockdown file changes the
+  default privileges so new tables and functions start CLOSED. Every new table must have RLS enabled,
+  explicit grants and explicit policies written on purpose. Never grant anon access to a new table.
+- The service key lives only in Netlify environment variables and in a local, git-ignored `.env`
+  for the scripts. It must never appear in any file that is served to the browser.
 
 ---
 
@@ -129,20 +145,28 @@ playoff_results   — Playoff round results and advancement status
 
 | Function | Purpose |
 |----------|---------|
-| scrape-pga-earnings.js | ESPN API scraper for tournament earnings |
-| get-live-scores.js | Real-time leaderboard for live scoring page |
-| submit-lineup.js | Lineup submission with validation |
-| update-results.js | Save earnings + recalculate standings |
-| get-standings.js | Standings data endpoint |
-| send-reminders.js | Scheduled daily SMS reminders (Twilio) |
-| send-test-sms.js | Commissioner SMS test tool |
+| scrape-pga-earnings.js | ESPN API scraper for tournament earnings (commissioner only) |
+| set-current-tournament.js | Sets the current tournament (commissioner only) |
+| send-test-sms.js | Commissioner SMS test tool (commissioner only) |
+| get-live-scores.js | Real-time leaderboard (any logged-in user; hides picks until the tournament locks) |
+| get-wd-status.js | This week's field, withdrawals and tee times (any logged-in user) |
+| send-reminders.js | Scheduled SMS reminders (Twilio). Skips owners who already submitted; Thursday 6am sends once |
+| activate-tournament.js, sync-tee-time.js, auto-finalize.js, sync-official-earnings.js | Scheduled jobs (see netlify.toml) |
+
+Functions called from the browser require the login token (`Authorization: Bearer ...`); admin ones also
+check the caller is a commissioner (`netlify/functions/lib/auth.js`). Every function uses the
+**service key only** (`netlify/functions/lib/supabase.js`) and fails with a clear message if
+`SUPABASE_SERVICE_KEY` is missing - there is no fallback to the public key. Scheduled functions cannot be
+called by URL in production (Netlify limitation), only by their schedule.
+(`submit-lineup`, `update-results` and `get-standings` were unused and have been removed.)
 
 ---
 
 ## Key Features
 
 ### Lineup Submission
-- Salary cap validator (real-time, $100 max)
+- Saving goes through the database function `save_lineup()`: it checks lock time (database clock), golfer count, duplicates, salary cap, usage limits and (in playoff weeks) the playoff field and tiebreaker, and replaces the old lineup in one step - a failed save never loses your previous lineup
+- Salary cap validator (real-time, $100 max; week 27 is 4 golfers / $80)
 - Countdown timer to first tee time lock
 - "This Week's Field" filter (ESPN API) + "All Golfers" toggle
 - LIV badge with 2-use limit enforcement
@@ -298,11 +322,15 @@ playoff_results   — Playoff round results and advancement status
 
 ```
 SUPABASE_URL=https://iqahjyoytzhhkvwmujha.supabase.co
-SUPABASE_ANON_KEY=(redacted - see js/supabase-client.js)
+SUPABASE_SERVICE_KEY=(required - Supabase > Project Settings > API > service_role. Never commit it, never put it in a browser file)
 TWILIO_ACCOUNT_SID=(redacted)
 TWILIO_AUTH_TOKEN=(redacted)
 TWILIO_PHONE_NUMBER=+12167104831
 ```
+
+The public anon key is **not** a Netlify variable; it is in `js/supabase-client.js` (public by design, safe only because of the database lockdown).
+
+For the local scripts (`scripts/create-auth-users.js`, `scripts/backup-data.js`) put `SUPABASE_SERVICE_KEY=...` in a file named `.env` in the project folder. `.env` is git-ignored.
 
 ---
 
@@ -312,7 +340,7 @@ Auto-deploys on every push to `master` via GitHub → Netlify integration.
 
 ```bash
 cd "C:\Users\shawn\OneDrive\Documents\Fantasy Sports\Fantasy Golf Folder\2026 Golf\cvcgolf"
-git add .
+git add <the files you changed, by name>
 git commit -m "your message"
 git push origin master
 ```
@@ -320,7 +348,7 @@ git push origin master
 ### After Major Deploys
 1. Bump `CACHE_NAME` in `/service-worker.js` (e.g. `cvc-golf-v2`) to force PWA cache refresh
 2. Run any new SQL migration files in Supabase SQL Editor
-3. Include GRANT statements in all new migration files
+3. New tables: enable RLS and add explicit policies and grants (least access). Do NOT grant anon access to new tables
 
 ---
 
@@ -340,7 +368,7 @@ git push origin master
 - **Matt McCarty** — ESPN sometimes matches to Denny McCarthy. Hardcoded correction in scraper.
 - **Nico Echavarria** — ESPN uses "Nico", database uses "Nico Echavarria". Fixed.
 - **Scottish Open / Open Championship** — lineup deadline is midnight Wednesday ET per league rules. Tee times set accordingly.
-- **Service Worker** — cache-first strategy. Bump CACHE_NAME after CSS/JS changes.
+- **Service Worker** — pages and scripts are fetched network-first (saved copy only when offline); API calls are never cached. Still bump CACHE_NAME after CSS/JS changes.
 - **Twilio** — A2P 10DLC campaign pending approval. SMS will activate automatically once approved.
 - **Sportradar API** — inquiry sent, awaiting response for automated earnings pipeline.
 

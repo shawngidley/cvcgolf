@@ -2,3 +2,12 @@ node_modules/
 .netlify/
 .env
 .env.local
+
+# local data exports
+players.json
+semi.json
+
+# local-only secrets and backups (never commit)
+scripts/*.local.txt
+backups/
+*.csv

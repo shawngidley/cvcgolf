@@ -1,6 +1,7 @@
 // CVC Fantasy Golf 2026 - Standings Page
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadStandings();
 });
 
@@ -80,7 +81,7 @@ async function loadStandings() {
   const rows = standings.map((s, i) => `
     <tr class="${player && s.player_id === player.id ? 'my-row' : ''}">
       <td class="rank-cell">${i + 1}</td>
-      <td><strong>${s.name}</strong></td>
+      <td><strong>${escapeHtml(s.name)}</strong></td>
       <td class="currency">${formatCurrency(s.total)}</td>
       <td style="text-align:center">${s.wins || 0}</td>
       <td class="currency">${s.bonusTotal > 0 ? '$' + s.bonusTotal.toFixed(2).replace(/\.00$/, '') : '-'}</td>

@@ -1,12 +1,155 @@
-// CVC Fantasy Golf 2026 - Supabase Client
+// CVC Fantasy Golf - Supabase Client + login session
 console.log('[supabase-client] script loaded, initializing...');
 
 // Hardcoded (not env vars) since this is a static site with no build step -
-// the anon key is safe to expose client-side, RLS policies do the real work.
+// the anon key is safe to expose client-side ONLY because the database is locked
+// down with row level security (supabase/2027-02-lockdown.sql). Never put the
+// service key in any file that is served to the browser.
 const SUPABASE_URL = 'https://iqahjyoytzhhkvwmujha.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlxYWhqeW95dHpoaGt2d211amhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1NjkwNTgsImV4cCI6MjA5MTE0NTA1OH0.kki64pr4YG3aQufc3n4nn2KDpmzURYDLx7_zYneoyKY';
 
 let supabaseClient = null;
+
+// ===========================================================================
+// LOGIN SESSION - one shared step every page waits for
+//
+// The REAL proof of who someone is = the Supabase Auth session + the database
+// (get_my_profile()). Nothing in localStorage that the user can edit is trusted.
+//
+// Every page script starts with:   await window.cvcReady;
+//   - resolves with the player object once the session is loaded
+//   - on a page that needs a login and has none, it sends the browser to the
+//     login page and NEVER resolves, so the page code simply stops (no blank
+//     page, no half-loaded data)
+//   - the login page gets null (or the player, if already logged in)
+// ===========================================================================
+const LEGACY_PLAYER_KEY = 'cvc_golf_player';   // old (insecure) login storage - always wiped
+const PLAYER_EMAIL_DOMAIN = 'players.cvcfantasysports.com';   // internal only; nobody ever sees or receives mail here
+function playerLoginEmail(playerId) { return 'p' + playerId + '@' + PLAYER_EMAIL_DOMAIN; }
+
+let currentPlayer = null;   // { id, name, is_commissioner, is_guest, must_change_password } - set by startSession()
+let _resolveCvcReady;
+window.cvcReady = new Promise(resolve => { _resolveCvcReady = resolve; });
+
+function pageName() {
+  const p = window.location.pathname;
+  const last = p.substring(p.lastIndexOf('/') + 1);
+  if (last === '') return 'index.html';
+  return last.endsWith('.html') ? last : last + '.html';   // Netlify also serves /account for /account.html
+}
+function isLoginPage() { return pageName() === 'index.html'; }
+
+// Escape database text before putting it into HTML.
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Returns { player, error }. player is null when there is no profile row for
+// this login (account deleted / not linked); error is set for network problems.
+async function fetchMyProfile() {
+  const { data, error } = await supabaseClient.rpc('get_my_profile');
+  if (error) return { player: null, error };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { player: row ? {
+    id: row.id, name: row.name,
+    is_commissioner: row.is_commissioner === true && row.is_guest !== true,
+    is_guest: row.is_guest === true,
+    must_change_password: row.must_change_password === true
+  } : null, error: null };
+}
+
+async function startSession() {
+  try { localStorage.removeItem(LEGACY_PLAYER_KEY); } catch (e) { /* ignore */ }
+
+  let player = null;
+  try {
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    if (sessionData && sessionData.session) {
+      const result = await fetchMyProfile();
+      if (result.error) {
+        // Could not reach the database. Do NOT log them out - just say so.
+        showConnectionBanner('Could not load your account. Check your connection and refresh.');
+        return;
+      }
+      player = result.player;
+      if (!player) await supabaseClient.auth.signOut();   // session for an account that no longer exists
+    }
+  } catch (e) {
+    console.error('[supabase-client] session load failed', e);
+    showConnectionBanner('Could not load your account. Check your connection and refresh.');
+    return;
+  }
+  currentPlayer = player;
+
+  // If they log out in another tab, leave this one too.
+  supabaseClient.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' && currentPlayer && !isLoginPage()) {
+      currentPlayer = null;
+      window.location.replace('index.html');
+    }
+  });
+
+  if (isLoginPage()) { _resolveCvcReady(player); return; }
+
+  if (!player) { window.location.replace('index.html'); return; }   // never resolves - page code stops
+
+  // Temporary password: must choose their own before anything else.
+  if (player.must_change_password && pageName() !== 'account.html') {
+    window.location.replace('account.html?change=1');
+    return;
+  }
+  _resolveCvcReady(player);
+}
+
+function authReady() { return window.cvcReady; }
+function getCurrentPlayer() { return currentPlayer; }
+function isGuest() { return currentPlayer ? currentPlayer.is_guest === true : false; }
+function requireLogin() {
+  if (!currentPlayer) { window.location.replace('index.html'); return null; }
+  return currentPlayer;
+}
+
+async function getAccessToken() {
+  if (!supabaseClient) return null;
+  const { data } = await supabaseClient.auth.getSession();
+  return data && data.session ? data.session.access_token : null;
+}
+
+// fetch() for the Netlify functions: always sends the login token.
+async function authedFetch(url, options) {
+  const token = await getAccessToken();
+  if (!token) { window.location.replace('index.html'); throw new Error('Not logged in'); }
+  const opts = Object.assign({}, options || {});
+  opts.headers = Object.assign({}, opts.headers || {}, { 'Authorization': 'Bearer ' + token });
+  const res = await fetch(url, opts);
+  if (res.status === 401) {
+    await supabaseClient.auth.signOut();
+    window.location.replace('index.html');
+    throw new Error('Your login expired. Please log in again.');
+  }
+  return res;
+}
+
+async function signInPlayer(playerId, password) {
+  const { error } = await supabaseClient.auth.signInWithPassword({ email: playerLoginEmail(playerId), password });
+  if (error) return { player: null, error };
+  const result = await fetchMyProfile();
+  if (result.error || !result.player) {
+    await supabaseClient.auth.signOut();
+    return { player: null, error: result.error || new Error('No player is linked to this login.') };
+  }
+  currentPlayer = result.player;
+  return { player: result.player, error: null };
+}
+
+async function signOutPlayer() {
+  currentPlayer = null;
+  try { localStorage.removeItem(LEGACY_PLAYER_KEY); } catch (e) { /* ignore */ }
+  try { await supabaseClient.auth.signOut(); } catch (e) { /* ignore */ }
+  window.location.replace('index.html');
+}
 
 // Weeks 22-27 are the playoffs; only these 6 qualifiers play, so league-wide
 // usage counts (salaries, breakdown) must exclude everyone else during those weeks.
@@ -140,9 +283,12 @@ function initSupabaseClient(attempt) {
 
   if (window.supabase && typeof window.supabase.createClient === 'function') {
     try {
-      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+      });
       console.log(`[supabase-client] Supabase client initialized successfully (attempt ${attempt})`);
       hideConnectionBanner();
+      startSession();
       window.dispatchEvent(new Event('supabase-ready'));
       return;
     } catch (e) {

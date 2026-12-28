@@ -1,11 +1,8 @@
 // Netlify scheduled function - Send SMS lineup reminders via Twilio
 // Runs daily — checks each player's reminder preferences against current day/time
-const { createClient } = require('@supabase/supabase-js');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 // Map timezone abbreviations to IANA timezone names
 const TZ_MAP = {
@@ -69,11 +66,20 @@ exports.handler = async (event) => {
       return { statusCode: 200, headers, body: JSON.stringify({ message: 'No reminders to send' }) };
     }
 
+    // Owners who already have a lineup in for this tournament get no reminder.
+    const { data: submittedRows, error: submittedError } = await supabase
+      .from('lineups')
+      .select('player_id')
+      .eq('tournament_id', tournament.id);
+    if (submittedError) throw submittedError;
+    const alreadySubmitted = new Set((submittedRows || []).map(r => r.player_id));
+
     let sent = 0;
     const now = new Date();
 
     for (const pref of prefs) {
       if (!pref.phone_e164) continue;
+      if (alreadySubmitted.has(pref.player_id)) continue;
 
       const tz = TZ_MAP[pref.timezone] || TZ_MAP.ET;
       const localNow = new Date(now.toLocaleString('en-US', { timeZone: tz }));
@@ -97,7 +103,8 @@ exports.handler = async (event) => {
         if (reminder.day === 'Thursday') {
           // Force ET for Thursday
           const etNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-          if (days[etNow.getDay()] !== 'Thursday' || etNow.getHours() !== 6) continue;
+          // Only the :00 run (first 15 minutes of 6am) - the :30 run must not send again.
+          if (days[etNow.getDay()] !== 'Thursday' || etNow.getHours() !== 6 || etNow.getMinutes() > 14) continue;
         } else {
           const currentMinute = localNow.getMinutes();
           // Allow a 14-minute window past the target minute to handle cron drift

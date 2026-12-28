@@ -1,17 +1,15 @@
 // Netlify function - Return all withdrawn golfers for the current/upcoming tournament
 // Checks the full field via the Live Golf Data API, not just picked golfers.
 
-const { createClient } = require('@supabase/supabase-js');
 const { getSchedule, getLeaderboard, findScheduleEntry, normalizeName, formatTeeTime } = require('./lib/rapidapi-golf');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const { authenticate } = require('./lib/auth');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 const HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Content-Type': 'application/json'
 };
 
@@ -29,6 +27,15 @@ const FALLBACK_CACHE_TTL_MS = 90 * 1000;
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: HEADERS, body: '' };
+
+  // Who is calling? Verified against Supabase Auth BEFORE any work or cached data.
+  let auth;
+  try {
+    auth = await authenticate(event, supabase, HEADERS);
+  } catch (err) {
+    return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ success: false, error: err.message }) };
+  }
+  if (!auth.ok) return auth.response;
 
   try {
     // Find current or next upcoming tournament

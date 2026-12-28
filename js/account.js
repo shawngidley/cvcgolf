@@ -1,10 +1,19 @@
-// CVC Fantasy Golf 2026 - Account Page
+// CVC Fantasy Golf - Account Page
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   const player = getCurrentPlayer();
   if (!player) return;
 
   document.getElementById('playerName').textContent = player.name;
+
+  // First login with a temporary password: this is the only page they can use
+  // until they choose their own password.
+  if (player.must_change_password) {
+    const pwMsg = document.getElementById('passwordMsg');
+    pwMsg.textContent = 'You are using a temporary password. Choose your own password to continue.';
+    pwMsg.className = 'account-msg error';
+  }
 
   if (player.is_guest) {
     // Disable all account forms for guest
@@ -50,39 +59,66 @@ async function savePassword() {
     return;
   }
 
-  if (newPw.length < 4) {
-    msg.textContent = 'Password must be at least 4 characters.';
+  if (newPw.length < 8) {
+    msg.textContent = 'Password must be at least 8 characters.';
     msg.className = 'account-msg error';
     return;
   }
 
-  const { data: check } = await supabaseClient
-    .from('players')
-    .select('id')
-    .eq('id', player.id)
-    .eq('password', current)
-    .single();
-
-  if (!check) {
-    msg.textContent = 'Current password is incorrect.';
+  if (newPw === current) {
+    msg.textContent = 'Your new password must be different from your current one.';
     msg.className = 'account-msg error';
     return;
   }
 
-  const { error } = await supabaseClient
-    .from('players')
-    .update({ password: newPw })
-    .eq('id', player.id);
+  const saveBtn = document.getElementById('savePassword');
+  saveBtn.disabled = true;
 
+  // Prove they know the current password (signing in again also refreshes the session).
+  const { error: verifyError } = await supabaseClient.auth.signInWithPassword({
+    email: playerLoginEmail(player.id),
+    password: current
+  });
+  if (verifyError) {
+    saveBtn.disabled = false;
+    msg.textContent = verifyError.status === 429
+      ? 'Too many attempts. Please wait a minute and try again.'
+      : 'Current password is incorrect.';
+    msg.className = 'account-msg error';
+    return;
+  }
+
+  const { error } = await supabaseClient.auth.updateUser({ password: newPw });
   if (error) {
+    saveBtn.disabled = false;
     msg.textContent = 'Error updating password: ' + error.message;
     msg.className = 'account-msg error';
+    return;
+  }
+
+  // Clear the "temporary password" flag (the database also refuses lineup saves until this is done).
+  const wasTemporary = player.must_change_password === true;
+  if (wasTemporary) {
+    const { error: flagError } = await supabaseClient.rpc('complete_password_change');
+    if (flagError) {
+      saveBtn.disabled = false;
+      msg.textContent = 'Password changed, but we could not finish setup: ' + flagError.message + ' Please try again.';
+      msg.className = 'account-msg error';
+      return;
+    }
+    player.must_change_password = false;
+  }
+
+  saveBtn.disabled = false;
+  document.getElementById('currentPassword').value = '';
+  document.getElementById('newPassword').value = '';
+  document.getElementById('confirmPassword').value = '';
+  msg.className = 'account-msg success';
+  if (wasTemporary) {
+    msg.textContent = 'Password updated! Taking you to the site...';
+    setTimeout(() => { window.location.href = 'standings.html'; }, 1200);
   } else {
     msg.textContent = 'Password updated successfully!';
-    msg.className = 'account-msg success';
-    document.getElementById('currentPassword').value = '';
-    document.getElementById('newPassword').value = '';
-    document.getElementById('confirmPassword').value = '';
   }
 }
 
@@ -93,7 +129,7 @@ async function loadPreferences() {
     .from('player_preferences')
     .select('*')
     .eq('player_id', player.id)
-    .single();
+    .maybeSingle();
 
   if (prefs) {
     document.getElementById('phoneNumber').value = prefs.phone_number || '';

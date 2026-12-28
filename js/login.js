@@ -1,10 +1,15 @@
-// CVC Fantasy Golf 2026 - Login Page
+// CVC Fantasy Golf - Login Page
+//
+// Same screen as before: pick your name, type your password. Behind it, each
+// player has a Supabase Auth account; the name list comes from the
+// get_login_names() database function (id, name, is_guest only - the players
+// table itself is closed to anyone who is not logged in).
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // If already logged in, redirect
-  const existing = localStorage.getItem('cvc_golf_player');
+  // Already logged in (real session)? Skip the form.
+  const existing = await window.cvcReady;
   if (existing) {
-    window.location.href = await getTournamentLandingPage();
+    window.location.href = existing.must_change_password ? 'account.html?change=1' : await getTournamentLandingPage();
     return;
   }
 
@@ -14,22 +19,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function loadPlayers() {
-  const { data: players } = await supabaseClient
-    .from('players')
-    .select('id, name, is_guest')
-    .order('name');
+  const errorEl = document.getElementById('loginError');
+  const { data: players, error } = await supabaseClient.rpc('get_login_names');
+
+  if (error) {
+    errorEl.textContent = 'Could not load the player list. Check your connection and refresh.';
+    errorEl.style.display = 'block';
+    return;
+  }
 
   const select = document.getElementById('playerName');
-  if (players) {
-    const regular = players.filter(p => !p.is_guest);
-    const guests = players.filter(p => p.is_guest);
-    [...regular, ...guests].forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.name;
-      select.appendChild(opt);
-    });
-  }
+  const regular = (players || []).filter(p => !p.is_guest);
+  const guests = (players || []).filter(p => p.is_guest);
+  [...regular, ...guests].forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.name;   // textContent: no HTML injection
+    select.appendChild(opt);
+  });
 }
 
 async function handleLogin(e) {
@@ -37,6 +44,7 @@ async function handleLogin(e) {
   const playerId = document.getElementById('playerName').value;
   const password = document.getElementById('password').value;
   const errorEl = document.getElementById('loginError');
+  const submitBtn = e.target.querySelector('[type="submit"]');
 
   if (!playerId || !password) {
     errorEl.textContent = 'Please select your name and enter your password.';
@@ -44,26 +52,28 @@ async function handleLogin(e) {
     return;
   }
 
-  const { data: player, error } = await supabaseClient
-    .from('players')
-    .select('*')
-    .eq('id', playerId)
-    .eq('password', password)
-    .single();
+  if (submitBtn) submitBtn.disabled = true;
+  const { player, error } = await signInPlayer(playerId, password);
+  if (submitBtn) submitBtn.disabled = false;
 
   if (error || !player) {
-    errorEl.textContent = 'Invalid password. Please try again.';
+    const status = error && error.status;
+    if (status === 429) {
+      errorEl.textContent = 'Too many attempts. Please wait a minute and try again.';
+    } else if (error && (error.name === 'AuthRetryableFetchError' || status === 0 || status >= 500)) {
+      errorEl.textContent = 'Could not reach the server. Check your connection and try again.';
+    } else {
+      errorEl.textContent = 'Invalid password. Please try again.';
+    }
     errorEl.style.display = 'block';
     return;
   }
 
-  // Store session
-  localStorage.setItem('cvc_golf_player', JSON.stringify({
-    id: player.id,
-    name: player.name,
-    is_commissioner: player.is_commissioner,
-    is_guest: player.is_guest || false
-  }));
+  // First login with a temporary password: choose a new one before anything else.
+  if (player.must_change_password) {
+    window.location.href = 'account.html?change=1';
+    return;
+  }
 
   window.location.href = await getTournamentLandingPage();
 }

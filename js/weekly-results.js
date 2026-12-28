@@ -5,6 +5,7 @@ let weeklySortDir = 'desc';
 let weeklyData = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadWeeklyGrid();
   await loadEarningsChart();
 });
@@ -95,8 +96,8 @@ function renderWeeklyGrid() {
   function headerTh(label, colKey, extraClass, title) {
     const arrow = colKey === weeklySortCol ? (weeklySortDir === 'asc' ? ' ↑' : ' ↓') : ' ↕';
     const activeClass = colKey === weeklySortCol ? ' sortable-active' : '';
-    const titleAttr = title ? ` title="${title}"` : '';
-    return `<th class="sortable-th ${extraClass}${activeClass}" data-sort-col="${colKey}"${titleAttr}>${label}${arrow}</th>`;
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<th class="sortable-th ${extraClass}${activeClass}" data-sort-col="${colKey}"${titleAttr}>${escapeHtml(label)}${arrow}</th>`;
   }
 
   // Build header
@@ -154,7 +155,7 @@ function renderWeeklyGrid() {
     const last = p.name.split(' ').pop();
     const displayName = lastNameCount[last] > 1 ? `${p.name.charAt(0)}. ${last}` : last;
     const meClass = currentPlayer && p.id === currentPlayer.id ? 'my-row' : '';
-    return `<tr class="${meClass}"><td class="weekly-name-col"><strong>${displayName}</strong></td>${cells}</tr>`;
+    return `<tr class="${meClass}"><td class="weekly-name-col"><strong>${escapeHtml(displayName)}</strong></td>${cells}</tr>`;
   }).join('');
 }
 

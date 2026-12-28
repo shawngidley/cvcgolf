@@ -1,6 +1,10 @@
-// CVC Fantasy Golf 2026 - Admin Panel
+// CVC Fantasy Golf - Admin Panel
+// Every change here is made with the commissioner's own login. The database
+// (row level security) and the Netlify functions both re-check that the caller
+// really is a commissioner - hiding the page for non-commissioners is only for looks.
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   const player = getCurrentPlayer();
   if (!player || !player.is_commissioner) {
     document.getElementById('adminDenied').style.display = 'block';
@@ -94,7 +98,7 @@ async function setCurrentTournament() {
   const id = document.getElementById('adminWeekSelect').value;
   if (!id) return;
   try {
-    const res = await fetch('/.netlify/functions/set-current-tournament', {
+    const res = await authedFetch('/.netlify/functions/set-current-tournament', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tournament_id: id })
@@ -158,8 +162,8 @@ async function loadResultsEntry() {
       ${golferList.map(g => {
         const r = resultMap[g.id] || {};
         return `
-          <div><strong>${g.name}</strong> ($${g.salary})</div>
-          <div><input type="text" data-golfer="${g.id}" data-field="position" value="${r.finish_position || ''}" placeholder="T5"></div>
+          <div><strong>${escapeHtml(g.name)}</strong> ($${escapeHtml(g.salary)})</div>
+          <div><input type="text" data-golfer="${g.id}" data-field="position" value="${escapeHtml(r.finish_position || '')}" placeholder="T5"></div>
           <div><input type="number" data-golfer="${g.id}" data-field="score" value="${r.score_to_par || 0}"></div>
           <div><input type="number" data-golfer="${g.id}" data-field="earnings" value="${r.earnings || 0}" placeholder="0"></div>`;
       }).join('')}
@@ -378,46 +382,47 @@ async function recalcEverything() {
     }
   }
 
-  // Rebuild golfer usage from golfer_earnings (only count if golfer started)
-  const completedTournamentIds = new Set((completedTournaments || []).map(t => t.id));
+  // Rebuild golfer_usage for the current season. The counts come from the SAME
+  // database function the Lineup page, Usage page and save check use
+  // (golfer_usage_counts), so this table can never disagree with them.
+  // NOTE: golfer_usage has no season column yet; it holds the current season only.
   const { data: allEarnings } = await supabaseClient
     .from('golfer_earnings')
-    .select('golfer_id, tournament_id');
-  const earningsSet = new Set((allEarnings || []).map(ge => `${ge.golfer_id}-${ge.tournament_id}`));
+    .select('golfer_id, tournament_id, earnings');
+
+  const { data: currentRows } = await supabaseClient
+    .from('tournaments').select('season').eq('is_current', true).limit(1);
+  const usageSeason = currentRows && currentRows[0] ? currentRows[0].season : null;
 
   const { data: players } = await supabaseClient.from('players').select('id').neq('is_guest', true);
   for (const player of players) {
-    await supabaseClient.from('golfer_usage').delete().eq('player_id', player.id);
+    const { data: counts, error: countsError } = await supabaseClient.rpc('golfer_usage_counts', {
+      p_player_id: player.id, p_season: usageSeason, p_exclude_tournament_id: null
+    });
+    if (countsError) {
+      showMsg('recalcMsg', 'Could not count golfer usage: ' + countsError.message, 'error');
+      return;
+    }
 
     const { data: lineups } = await supabaseClient
       .from('lineups')
-      .select('golfer_id, tournament_id')
+      .select('golfer_id, tournament_id, tournaments(season)')
       .eq('player_id', player.id);
 
-    if (!lineups) continue;
-
-    const usage = {};
-    lineups.forEach(l => {
-      if (!usage[l.golfer_id]) usage[l.golfer_id] = { count: 0, tournamentIds: [] };
-      const isComplete = completedTournamentIds.has(l.tournament_id);
-      const started = earningsSet.has(`${l.golfer_id}-${l.tournament_id}`);
-      if (!isComplete || started) {
-        usage[l.golfer_id].count++;
-        usage[l.golfer_id].tournamentIds.push(l.tournament_id);
-      }
+    const earnedByGolfer = {};
+    (lineups || []).forEach(l => {
+      if (usageSeason != null && l.tournaments?.season !== usageSeason) return;
+      const e = (allEarnings || []).find(r => r.golfer_id === l.golfer_id && r.tournament_id === l.tournament_id);
+      earnedByGolfer[l.golfer_id] = (earnedByGolfer[l.golfer_id] || 0) + parseFloat(e?.earnings || 0);
     });
 
-    for (const [golferId, info] of Object.entries(usage)) {
-      const pickedTIds = new Set(info.tournamentIds);
-      const totalE = (allEarnings || [])
-        .filter(r => r.golfer_id === parseInt(golferId) && pickedTIds.has(r.tournament_id))
-        .reduce((sum, r) => sum + parseFloat(r.earnings || 0), 0);
-
+    await supabaseClient.from('golfer_usage').delete().eq('player_id', player.id);
+    for (const c of (counts || [])) {
       await supabaseClient.from('golfer_usage').upsert({
         player_id: player.id,
-        golfer_id: parseInt(golferId),
-        times_used: info.count,
-        total_earnings: totalE
+        golfer_id: c.golfer_id,
+        times_used: c.times_used,
+        total_earnings: earnedByGolfer[c.golfer_id] || 0
       }, { onConflict: 'player_id,golfer_id' });
     }
   }
@@ -455,18 +460,18 @@ async function viewLineups() {
       const salary = lineup.reduce((s, l) => s + (l.golfers?.salary || 0), 0);
       const cells = [1, 2, 3, 4, 5].map(slot => {
         const pick = lineup.find(l => l.slot === slot);
-        return `<td>${pick?.golfers?.name || '-'}</td>`;
+        return `<td>${escapeHtml(pick?.golfers?.name || '-')}</td>`;
       }).join('');
       const capStatus = salary > 100 ? ' <span style="color:var(--red); font-size:0.7rem;">OVER CAP</span>' : '';
       rows += `<tr>
-        <td><strong>${player.name}</strong></td>
+        <td><strong>${escapeHtml(player.name)}</strong></td>
         ${cells}
         <td>$${salary}${capStatus}</td>
         <td><span style="background:var(--augusta); color:#fff; padding:0.15rem 0.5rem; border-radius:var(--radius); font-size:0.75rem;">Submitted</span></td>
       </tr>`;
     } else {
       rows += `<tr style="background:var(--gold-light);">
-        <td><strong>${player.name}</strong></td>
+        <td><strong>${escapeHtml(player.name)}</strong></td>
         <td colspan="5" style="color:var(--red); text-align:center;">No lineup submitted</td>
         <td>-</td>
         <td><span style="background:var(--red); color:#fff; padding:0.15rem 0.5rem; border-radius:var(--radius); font-size:0.75rem;">Not Submitted</span></td>
@@ -494,7 +499,7 @@ async function sendTestSms() {
   showMsg('smsMsg', 'Sending...', 'success');
 
   try {
-    const res = await fetch('/.netlify/functions/send-test-sms', {
+    const res = await authedFetch('/.netlify/functions/send-test-sms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phone_number: '+1' + raw })
@@ -538,7 +543,7 @@ async function pullEarnings() {
   document.getElementById('pullEarningsBtn').disabled = true;
 
   try {
-    const res = await fetch('/.netlify/functions/scrape-pga-earnings', {
+    const res = await authedFetch('/.netlify/functions/scrape-pga-earnings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tournament_id: parseInt(tournamentId) })
@@ -589,7 +594,7 @@ function renderEarningsTable() {
     ? earningsData.results
     : earningsData.results.filter(r => r.earnings > 0 || r.espn_id);
 
-  const golferOptions = (allGolfersCache || []).map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+  const golferOptions = (allGolfersCache || []).map(g => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('');
 
   const tbody = document.getElementById('earningsBody');
   tbody.innerHTML = filtered.map((r, idx) => {
@@ -597,19 +602,19 @@ function renderEarningsTable() {
     const confClass = r.confidence_score >= 0.9 ? 'success' : r.confidence_score >= 0.8 ? '' : 'error';
     const confIcon = r.confidence_score >= 0.9 ? '✓' : r.confidence_score >= 0.8 ? '~' : '⚠';
     const rowStyle = isIgnored ? ' style="opacity:0.4; text-decoration:line-through;"' : r.confidence_score < 0.8 ? ' style="background:var(--gold-light)"' : '';
-    return `<tr${rowStyle} data-espn-id="${r.espn_id}">
-      <td><strong>${r.espn_name}</strong></td>
-      <td>${r.position || '-'}</td>
-      <td>${r.score || '-'}</td>
-      <td><input type="number" class="earnings-input" data-golfer-id="${r.matched_db_id || ''}" data-espn-id="${r.espn_id}" value="${r.earnings || 0}" style="width:110px; padding:0.25rem 0.4rem; border:1px solid var(--gray-300); border-radius:var(--radius); font-size:0.85rem;"${isIgnored ? ' disabled' : ''}></td>
+    return `<tr${rowStyle} data-espn-id="${escapeHtml(r.espn_id)}">
+      <td><strong>${escapeHtml(r.espn_name)}</strong></td>
+      <td>${escapeHtml(r.position || '-')}</td>
+      <td>${escapeHtml(r.score || '-')}</td>
+      <td><input type="number" class="earnings-input" data-golfer-id="${escapeHtml(r.matched_db_id || '')}" data-espn-id="${escapeHtml(r.espn_id)}" value="${r.earnings || 0}" style="width:110px; padding:0.25rem 0.4rem; border:1px solid var(--gray-300); border-radius:var(--radius); font-size:0.85rem;"${isIgnored ? ' disabled' : ''}></td>
       <td>
-        <select class="db-match-select" data-espn-id="${r.espn_id}" style="width:160px; padding:0.25rem 0.4rem; border:1px solid var(--gray-300); border-radius:var(--radius); font-size:0.85rem;"${isIgnored ? ' disabled' : ''}>
+        <select class="db-match-select" data-espn-id="${escapeHtml(r.espn_id)}" style="width:160px; padding:0.25rem 0.4rem; border:1px solid var(--gray-300); border-radius:var(--radius); font-size:0.85rem;"${isIgnored ? ' disabled' : ''}>
           <option value="">-- No match --</option>
           ${golferOptions}
         </select>
       </td>
       <td class="${confClass}">${confIcon} ${(r.confidence_score * 100).toFixed(0)}%</td>
-      <td><button class="btn btn-sm" onclick="toggleIgnoreRow('${r.espn_id}')" style="padding:0.15rem 0.5rem; font-size:0.75rem; background:${isIgnored ? 'var(--green)' : 'var(--red)'}; color:#fff; border:none; border-radius:var(--radius); cursor:pointer;">${isIgnored ? 'Restore' : 'Ignore'}</button></td>
+      <td><button class="btn btn-sm" onclick="toggleIgnoreRow('${escapeHtml(r.espn_id)}')" style="padding:0.15rem 0.5rem; font-size:0.75rem; background:${isIgnored ? 'var(--green)' : 'var(--red)'}; color:#fff; border:none; border-radius:var(--radius); cursor:pointer;">${isIgnored ? 'Restore' : 'Ignore'}</button></td>
     </tr>`;
   }).join('');
 
@@ -741,13 +746,13 @@ async function updateTeeTimeDisplay() {
     const lockDate = new Date(t.first_tee_time);
     const etStr = lockDate.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
     const status = t.picks_locked ? ' (Manually Locked)' : (new Date() >= lockDate ? ' (Auto-Locked)' : ' (Open)');
-    infoEl.innerHTML = `<strong>${t.short_name}</strong> &mdash; First tee: ${etStr} ET${status}`;
+    infoEl.innerHTML = `<strong>${escapeHtml(t.short_name)}</strong> &mdash; First tee: ${etStr} ET${status}`;
 
     // Set the datetime-local input value (convert to local for the input)
     const local = new Date(lockDate.getTime() - lockDate.getTimezoneOffset() * 60000);
     inputEl.value = local.toISOString().slice(0, 16);
   } else {
-    infoEl.innerHTML = t ? `<strong>${t.short_name}</strong> &mdash; No tee time set` : 'Tournament not found.';
+    infoEl.innerHTML = t ? `<strong>${escapeHtml(t.short_name)}</strong> &mdash; No tee time set` : 'Tournament not found.';
     inputEl.value = '';
   }
 }
@@ -810,7 +815,7 @@ async function loadAdminLineup() {
 
   // Populate all 5 dropdowns
   const options = '<option value="">-- Empty --</option>' +
-    adminGolfersCache.map(g => `<option value="${g.id}">${g.name} ($${g.salary})</option>`).join('');
+    adminGolfersCache.map(g => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)} ($${escapeHtml(g.salary)})</option>`).join('');
   document.querySelectorAll('.admin-golfer-select').forEach(sel => {
     sel.innerHTML = options;
   });
@@ -895,34 +900,30 @@ async function saveAdminLineup() {
     }
   });
 
-  // Check for duplicates
+  // Check for duplicates (the database checks this too)
   const golferIds = picks.map(p => p.golfer_id);
   if (golferIds.length !== new Set(golferIds).size) {
-    showMsg('adminLineupMsg', 'Cannot save — duplicate golfer selected.', 'error');
+    showMsg('adminLineupMsg', 'Cannot save - duplicate golfer selected.', 'error');
     return;
   }
 
-  // Warn if over cap
-  let total = 0;
-  picks.forEach(p => {
-    const g = adminGolfersCache?.find(g => g.id === p.golfer_id);
-    if (g) total += g.salary;
+  // admin_save_lineup() is commissioner-only. It may save AFTER the lock, but it
+  // still enforces golfer count, salary cap and usage limits, and it replaces the
+  // old lineup in a single step - if anything fails the old lineup is untouched.
+  // Leaving every slot empty clears the lineup.
+  picks.sort((x, y) => x.slot - y.slot);
+  const { error } = await supabaseClient.rpc('admin_save_lineup', {
+    p_player_id: playerId,
+    p_tournament_id: tournamentId,
+    p_golfer_ids: picks.map(p => p.golfer_id),
+    p_tiebreaker_golfer_id: null
   });
-  if (total > cap && !confirm(`Total salary is $${total}, which exceeds the $${cap} cap. Save anyway?`)) return;
-
-  // Delete existing lineup
-  await supabaseClient.from('lineups').delete().eq('player_id', playerId).eq('tournament_id', tournamentId);
-
-  if (picks.length > 0) {
-    const rows = picks.map(p => ({ player_id: playerId, tournament_id: tournamentId, golfer_id: p.golfer_id, slot: p.slot }));
-    const { error } = await supabaseClient.from('lineups').insert(rows);
-    if (error) {
-      showMsg('adminLineupMsg', 'Error: ' + error.message, 'error');
-      return;
-    }
+  if (error) {
+    showMsg('adminLineupMsg', 'Not saved: ' + error.message, 'error');
+    return;
   }
 
-  showMsg('adminLineupMsg', `Lineup saved! (${picks.length} of 5 slots)`, 'success');
+  showMsg('adminLineupMsg', picks.length === 0 ? 'Lineup cleared.' : `Lineup saved! (${picks.length} golfers)`, 'success');
 
   // Refresh View All Lineups if showing same week
   if (document.getElementById('viewLineupsWeek').value === String(tournamentId)) {

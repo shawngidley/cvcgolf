@@ -5,6 +5,7 @@ let salarySortCol = 2; // Salary column
 let salarySortDir = 'desc';
 
 document.addEventListener('DOMContentLoaded', async () => {
+  await window.cvcReady;   // real login session (see supabase-client.js)
   await loadSalaries();
   setupFilters();
 });
@@ -112,7 +113,7 @@ function renderSalaries(golfers) {
   tbody.innerHTML = sorted.map(g => `
     <tr class="${g.is_liv ? 'liv-row' : ''}">
       <td class="rank-cell">${g.is_liv ? 'LIV' : (g.owgr || '-')}</td>
-      <td><strong><a href="https://www.spotrac.com/pga/rankings/earnings/_/year/2026" target="_blank" class="golfer-link">${g.name}</a></strong></td>
+      <td><strong><a href="https://www.spotrac.com/pga/rankings/earnings/_/year/2026" target="_blank" class="golfer-link">${escapeHtml(g.name)}</a></strong></td>
       <td><strong>$${g.salary}</strong></td>
       <td class="currency">${formatCurrency(g.totalEarnings)}</td>
       <td style="text-align:right">${g.timesPicked}</td>

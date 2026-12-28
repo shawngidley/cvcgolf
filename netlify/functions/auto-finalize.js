@@ -2,13 +2,10 @@
 // Runs every 30 min from 6 PM - midnight ET on Sundays
 // Checks if current tournament is complete via the Live Golf Data API, then pulls earnings and updates standings
 
-const { createClient } = require('@supabase/supabase-js');
 const { getSchedule, getLeaderboard, getEarnings, findScheduleEntry, buildPlayersFromLeaderboard, findGolferMatch } = require('./lib/rapidapi-golf');
 
-const supabase = createClient(
-  process.env.SUPABASE_URL || 'https://iqahjyoytzhhkvwmujha.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY
-);
+const { getServiceClient } = require('./lib/supabase');
+const supabase = getServiceClient();   // service key only - no anon fallback
 
 // 2026 Masters exact payout table (purse: $22.5M)
 const MASTERS_2026_PAYOUTS = {
